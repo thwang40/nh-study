@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.60';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.61';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -139,6 +139,16 @@ Object.entries(B.vfx || {}).forEach(([j, m]) => { const v = (B.vf||[])[j]; if(!v
     lines: v.f.map((_, k) => { const x = m[k]; return x ? {s:'A', furi:x[0], ja:x[0].replace(/《[^》]*》|[【】]/g, ''), kana:x[1], zh:x[2], say:x[0].replace(/《[^》]*》|[【】]/g, ''), g:[], v:[]} : {s:'A', ja:'', kana:'', zh:'', g:[], v:[], none:true}; })}; });
 }
 registerVf();
+/* v3.61 YouTube 逐句聽力：BOOK.youtube（yt-data.js）→ 虛擬對話 yt_<影片id>，句子 key yt_<id>:i（複習／我的單語／🏷 都用這個 key）。
+   沒有音檔：播放一律走 YouTube 內嵌播放器（本檔最後的 YouTube 區塊）；文字、翻譯離線可用。 */
+const YT_LIST = () => ((B.youtube && B.youtube.videos) || []);
+function registerYt(){
+  YT_LIST().forEach(v => {
+    DLG['yt_'+v.id] = {id:'yt_'+v.id, l:'yt', yt:v, tts:false, title:v.title, scene:'', sp:{A:{name:'♪', voice:'f'}},
+      lines:(v.items||[]).map(it => ({s:'A', ja:it.ja, furi:it.furi||'', kana:it.kana||'', zh:it.zh||'', note:it.note||'', say:it.ja, st:+it.start, en:+it.end, g:[], v:[]}))};
+  });
+}
+registerYt();
 const _scriptP = {};
 function loadScript(src){
   if(_scriptP[src]) return _scriptP[src];
@@ -287,6 +297,7 @@ function myWordAu(it){
   return '';
 }
 function myRefInfo(kind, a, b){
+  if(kind === 'y'){ const Y = DLG[a], ln = Y && Y.yt && Y.lines[+b]; if(!ln) return null; const ja = myStrip(ln.ja).replace(/\s+/g, ''), kana = myStrip(ln.kana).replace(/\s+/g, '') || ja; return {ref:`y:${a}:${+b}`, ja: ja === kana ? '' : ja, kana, zh: ln.zh || '', l:'yt', pos:'ex'}; }
   if(kind === 'v'){ const v = B.vocab[a]; if(!v) return null; const kana = v.r || a; return {ref:'v:'+a, ja: a === kana ? '' : a, kana, zh: v.zh || '', l: v.l}; }
   const T = DLG['t'+a], ln = T && T.lines[+b]; if(!ln) return null;
   const ja = myStrip(ln.ja), kana = myStrip(ln.kana) || ja;
@@ -534,8 +545,8 @@ function jwTogglePick(key){
   if(JW_PICK){ const row = jwPickHost(JW_PICK); if(row) row.scrollIntoView({block:'nearest'}); }
 }
 
-function mySrcLabel(key){ const x = bmLine(key); return x ? `第${x.d.l}課 ${bmLabel(key)}` : key; }
-function myLessons(it){ const s = new Set(); mySrcKeys(it).forEach(k => { const x = bmLine(k); if(x) s.add(x.d.l); });
+function mySrcLabel(key){ const x = bmLine(key); return x ? (x.d.yt ? `▶ YouTube ${bmLabel(key)}` : `第${x.d.l}課 ${bmLabel(key)}`) : key; }
+function myLessons(it){ const s = new Set(); mySrcKeys(it).forEach(k => { const x = bmLine(k); if(x) s.add(x.d.l); }); if(/^y:/.test(it.ref||'')) s.add('yt');
   const m = String(it.ref||'').match(/^t:(\d+):/); if(m) s.add(+m[1]); const v = /^v:/.test(it.ref||'') && B.vocab[it.ref.slice(2)]; if(v && typeof v.l === 'number') s.add(v.l); return [...s]; }
 function myStarHTML(kind, a, b, key, mode){
   const info = myRefInfo(kind, a, b); if(!info) return '';
@@ -561,7 +572,7 @@ function myStarTap(b){
   let id = myFind(info); const now = Date.now();
   if(!id){
     id = MineCore.newId();
-    MY.items[id] = {ja: info.ja, kana: info.kana, zh: info.zh, ref: info.ref, t: now, u: now, src: {[key]: {t: now, u: now, on: 1}}}; delete MY.tomb[id];
+    MY.items[id] = Object.assign({ja: info.ja, kana: info.kana, zh: info.zh, ref: info.ref, t: now, u: now, src: {[key]: {t: now, u: now, on: 1}}}, info.pos ? {pos: info.pos} : {}); delete MY.tomb[id];
     toast('⭐ 已加入「我的單語」（連同這一句）');
   } else {
     const it = MY.items[id], live = mySrcKeys(it); it.src = it.src || {};
@@ -671,11 +682,12 @@ function bmTime(ts){
   const d = new Date(ts), z = n => String(n).padStart(2,'0'); return `${d.getMonth()+1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`;
 }
 function bmLine(key){ const j = key.lastIndexOf(':'), d = DLG[key.slice(0, j)], i = +key.slice(j+1); return (d && d.lines && d.lines[i]) ? {d, i, ln: d.lines[i]} : null; }
-function bmOk(d){ return !!(d && typeof d.l === 'number' && LESSON[d.l] && !d.mine && !d.mix && !d.vf); }
-function bmHref(d){ return d.tango || d.tangoEx ? `#/t/${d.l}` : d.drill ? `#/g/${d.drill}` : `#/d/${d.id}`; }
+function bmOk(d){ return !!(d && ((typeof d.l === 'number' && LESSON[d.l]) || d.yt) && !d.mine && !d.mix && !d.vf); }
+function bmHref(d){ return d.yt ? `#/yt/${d.yt.id}` : d.tango || d.tangoEx ? `#/t/${d.l}` : d.drill ? `#/g/${d.drill}` : `#/d/${d.id}`; }
 function bmOrder(key){
   const x = bmLine(key); if(!x) return 1e12;
   const {d, i, ln} = x;
+  if(d.yt) return i;
   if(d.tango) return i*100;                       // 單語：第 i 個字，後面接它的例句
   if(d.tangoEx){ const T = DLG['t'+d.l], wi = T ? T.lines.findIndex(l => l.no === ln.w) : -1; return (wi>=0 ? wi : 999)*100 + (ln.ex||0); }
   const fl = (FLOW[d.l]||[]), ord = fl.filter(x => x.drill||isText(x)).concat(fl.filter(x => !x.drill && !isText(x)));
@@ -684,6 +696,7 @@ function bmOrder(key){
 function bmLabel(key){
   const x = bmLine(key); if(!x) return key;
   const {d, i, ln} = x, no = lineNo(d, i);
+  if(d.yt) return `${d.yt.title}・第${i+1}句・${ytClockOf(ln.st)}`;
   if(d.tango) return (ln.kind==='expr' ? 'いろいろな表現 ' : '單語 ') + (no.lab||'');
   if(d.tangoEx) return '單語例句 ' + (no.lab||'');
   if(d.drill) return `文型 ${d.drill}・${no.lab}`;
@@ -733,12 +746,16 @@ function bmLessonLine(n){
 function bmHomeHTML(){
   const k = bmLatestAll(); if(!k) return `<div class="small mute bmhome-hint">🏷 在句子上按 🏷 可以記下練習到哪裡，最新的一個會顯示在這裡。</div>`;
   const x = bmLine(k), n = x.d.l, L = LESSON[n], tm = bmTime(BM.items[k].t);
+  if(x.d.yt) return `<div class="card bmhome" role="region" aria-label="最新的時間註記">
+    <div class="bmhome-lab small">🏷 最新的時間註記在這裡（${esc(tm)}）</div>
+    <a class="bmhome-link" href="${bmHref(x.d)}" data-act="bmgo" data-k="${esc(k)}"><b>▶ YouTube ${esc(x.d.yt.title)}</b><span class="bmhome-kana">（${esc(x.d.yt.kana||'')}）</span><span class="bmhome-loc">・第${x.i+1}句・${esc(tm)} ›</span></a>
+    <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="bmgo" data-k="${esc(k)}">從最新的繼續</button></div></div>`;
   return `<div class="card bmhome" role="region" aria-label="最新的時間註記">
     <div class="bmhome-lab small">🏷 最新的時間註記在這裡（${esc(tm)}・本課共 ${bmList(n).length} 個）</div>
     <a class="bmhome-link" href="${bmHref(x.d)}" data-act="bmgo" data-k="${esc(k)}"><b>${lessonLabel(n)} ${esc(L.t)}</b><span class="bmhome-kana">（${esc(L.r||'')}）</span><span class="bmhome-loc">・${esc(bmLabel(k))}・${esc(tm)} ›</span></a>
     <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="bmgo" data-k="${esc(k)}">從最新的繼續</button><a class="btn sm ghost" style="text-decoration:none" href="#/l/${n}">看本課全部註記</a></div></div>`;
 }
-function bmRefreshBars(){ document.querySelectorAll('[data-bm-bar]').forEach(el => { const t = document.createElement('div'); t.innerHTML = bmBarHTML(+el.dataset.bmBar, !!el.dataset.bmCompact); const nn = t.firstElementChild; if(nn){ const det = el.querySelector('details.bmdet'); const nd = nn.querySelector('details.bmdet'); if(det && nd) nd.open = det.open; el.replaceWith(nn); } }); }
+function bmRefreshBars(){ if(window.ytRefreshMarks) try{ ytRefreshMarks(); }catch(e){} document.querySelectorAll('[data-bm-bar]').forEach(el => { const t = document.createElement('div'); t.innerHTML = bmBarHTML(+el.dataset.bmBar, !!el.dataset.bmCompact); const nn = t.firstElementChild; if(nn){ const det = el.querySelector('details.bmdet'); const nd = nn.querySelector('details.bmdet'); if(det && nd) nd.open = det.open; el.replaceWith(nn); } }); }
 function bmCloseAsk(){ document.querySelectorAll('.bmask').forEach(e => e.remove()); bmAsk = null; }
 function bmOpenAsk(d, i){
   const key = d.id+':'+i; bmCloseAsk();
@@ -884,9 +901,10 @@ function myExport(){
 }
 function myView(){
   const all = myList();
-  const lessons = [...new Set([].concat(...all.map(myLessons)))].sort((x, y) => x - y);
-  if(MYV.filter !== 'all' && MYV.filter !== 'typed' && !lessons.includes(+MYV.filter.slice(1))) MYV.filter = 'all';
-  let L = all.filter(it => MYV.filter === 'all' ? true : MYV.filter === 'typed' ? !it.ref : myLessons(it).includes(+MYV.filter.slice(1)));
+  const lessons = [...new Set([].concat(...all.map(myLessons)))].sort((x, y) => (x === 'yt' ? 99 : x) - (y === 'yt' ? 99 : y));
+  const flv = f => f === 'Lyt' ? 'yt' : +f.slice(1);   // v3.61 YouTube 出處也可以篩選
+  if(MYV.filter !== 'all' && MYV.filter !== 'typed' && !lessons.includes(flv(MYV.filter))) MYV.filter = 'all';
+  let L = all.filter(it => MYV.filter === 'all' ? true : MYV.filter === 'typed' ? !it.ref : myLessons(it).includes(flv(MYV.filter)));
   if(MYV.sort === 'old') L = L.slice().sort((x, y) => (x.t||0) - (y.t||0));
   else if(MYV.sort === 'kana') L = L.slice().sort((x, y) => String(x.kana||'').localeCompare(String(y.kana||''), 'ja'));
   const G = MYV.pg ? MYV.pg.split(':') : null;
@@ -1097,6 +1115,7 @@ document.addEventListener('touchend', unlock, {passive:true}); document.addEvent
 
 function stopAll(){
   playToken++;
+  if(window.ytHalt) try{ ytHalt(); }catch(e){}
   try{ audio.pause(); }catch(e){}
   audio.onended = audio.onerror = null;
   if('speechSynthesis' in window) try{ speechSynthesis.cancel(); }catch(e){}
@@ -1143,6 +1162,8 @@ async function playLine(d, i, token){
   if(token === undefined){ stopAll(); token = playToken; }
   const key = d.id + ':' + i; setPlaying(key);
   const ln = d.lines[i];
+  const ytx = d.yt ? {d, i} : (ln && ln.srcKey && /^yt_/.test(ln.srcKey) ? bmLine(ln.srcKey) : null);
+  if(ytx){ const ok = window.ytPlayLine ? await ytPlayLine(ytx.d, ytx.i, token, key) : false; if(token !== playToken) return false; setPlaying(null); return ok; }
   if(S.engine === 'mp3' && !d.tts){
     try{ await playMP3(`${ln.au || `audio/${d.id}_${i}`}${spdSlow()?'_s':''}.mp3`, token); }
     catch(e){ if(token !== playToken) return false; toast('MP3 載入失敗，改用裝置語音'); await speakTTS(ln.say||ln.ja, token); }
@@ -1184,7 +1205,7 @@ function tangoPlayItems(d){
 }
 
 /* ---------------- helpers ---------------- */
-function lessonLabel(l){ return l===0 ? '入門' : `第${l}課`; }
+function lessonLabel(l){ return l==='yt' ? '▶ YouTube' : l===0 ? '入門' : `第${l}課`; }
 // 文型標籤【…】另外上色
 function patHTML(t){ return esc(t).replace(/【([^】]*)】/g, '<span class="gpat">【$1】</span>'); }
 // 沒有【】的文型（標題本身就是句型，例如「動詞 て形」）：整個標題上色；入門（主題，不是句型）不上色
@@ -1325,7 +1346,20 @@ function shuffle(a){ a = a.slice(); for(let i=a.length-1;i>0;i--){ const j = Mat
 /* ---------------- side nav ---------------- */
 function renderSide(cur){
   $('#side').innerHTML = searchFormHTML('', 'sside') + `<a href="#/" class="${cur==='home'?'cur':''}">🏠 首頁</a><a href="#/review" class="${cur==='review'?'cur':''}">📝 複習清單（${revCount()}）</a><a href="#/mine" class="${cur==='mine'?'cur':''}">⭐ 我的單語（${myList().length}）</a><a href="#/mix" class="${cur==='mix'?'cur':''}">🎧 綜合聽力測驗</a><a href="#/p/b/0" class="${cur==='book'?'cur':''}">📚 整本課本（全部頁面）</a>` +
-    B.lessons.map(l => { const p = lessonProgress(l.n); return `<a href="#/l/${l.n}" class="${cur===l.n?'cur':''}">${l.n?`第${l.n}課 `:''}${esc(l.t)}<small>${esc(l.zh)}・${p.done}/${p.total} 完成</small></a>`; }).join('');
+    B.lessons.map(l => { const p = lessonProgress(l.n); return `<a href="#/l/${l.n}" class="${cur===l.n?'cur':''}">${l.n?`第${l.n}課 `:''}${esc(l.t)}<small>${esc(l.zh)}・${p.done}/${p.total} 完成</small></a>`; }).join('') + ytSideHTML(cur);
+}
+/* v3.61 YouTube 大分類（放在第18課下方）：分類標題＋每支影片 */
+function ytClockOf(t){ t = Math.max(0, Math.floor(+t || 0)); return Math.floor(t/60) + ':' + String(t%60).padStart(2,'0'); }
+function ytSideHTML(cur){
+  const vs = YT_LIST(); if(!vs.length) return '';
+  const n = vs.reduce((a, v) => a + (v.items||[]).length, 0);
+  return `<div class="ytside"><a href="#/yt" class="ytcat${cur==='yt'?' cur':''}">▶ YouTube<small>逐句聽力・${vs.length} 支影片・${n} 句</small></a>` +
+    vs.map(v => `<a href="#/yt/${esc(v.id)}" class="ytsub${cur==='yt:'+v.id?' cur':''}">${esc(v.title)}<small>${esc(v.kana||'')}・${esc(v.zh||'')}・${(v.items||[]).length} 句</small></a>`).join('') + `</div>`;
+}
+function ytHomeHTML(){
+  const vs = YT_LIST(); if(!vs.length) return '';
+  return `<a class="card ythome" href="#/yt"><div class="lnum">▶ YouTube <span class="badge">大分類</span></div><div class="ltitle">YouTube 逐句聽力</div><div class="small mute">${vs.length} 支影片・${vs.reduce((a, v) => a + (v.items||[]).length, 0)} 句。一句一句播放影片原聲，先聽再看；文字、翻譯離線可用，影片要連網。</div>
+    <div class="ytlist">${vs.map(v => `<span class="ytli">${esc(v.title)}<span class="small mute">（${esc(v.kana||'')}）${esc(v.zh||'')}</span></span>`).join('')}</div></a>`;
 }
 
 /* ---------------- views ---------------- */
@@ -1347,7 +1381,7 @@ function viewHome(){
   <div class="small" style="margin:-6px 0 12px"><a href="#/p/b/0" style="color:inherit">📚 翻閱整本課本（全部 272 頁・含第13–18課與附錄）›</a></div>
   <div class="grid">${B.lessons.map(l => { const p = lessonProgress(l.n); const q = B.dialogues.filter(d=>d.l===l.n).map(d=>S.quiz[d.id]).filter(x=>x!=null);
     return `<a class="card" href="#/l/${l.n}"><div class="lnum">${lessonLabel(l.n)} ${UNCERTAIN[l.n]?'<span class="badge u">部分推定</span>':''}</div><div class="ltitle">${esc(l.t)}</div><div class="small mute">${esc(l.zh)}</div><div class="small mute">${esc(l.topic)}</div>
-    <div class="bar"><i style="width:${p.pct}%"></i></div><div class="small mute" style="margin-top:4px">${p.done}/${p.total} 對話${q.length?`・測驗最佳 ${Math.max(...q)}%`:''}</div>${bmLessonLine(l.n)}</a>`; }).join('')}</div>
+    <div class="bar"><i style="width:${p.pct}%"></i></div><div class="small mute" style="margin-top:4px">${p.done}/${p.total} 對話${q.length?`・測驗最佳 ${Math.max(...q)}%`:''}</div>${bmLessonLine(l.n)}</a>`; }).join('')}${ytHomeHTML()}</div>
   ${window.NhSync && NhSync.configReady() ? NhSync.panelHTML('home') : ''}
   <h2>📱 加到主畫面（離線也能複習）</h2>
   <div class="card small">
@@ -2039,7 +2073,7 @@ function drillNo(ln){
   if(t[0]==='※') return {pre:'', lab:'※參考'+(t.slice(1).trim()?' '+t.slice(1).trim():'')};
   return null;
 }
-function lineNo(d, i){ const ln = d.lines[i]; if(d.mine) return d.myEx ? {pre:'例句', lab:`第${i+1}句`} : d.myForms ? {pre:'動詞變化', lab: ln.lab||''} : {pre:'我的單語', lab: ln.kana||''}; if(d.tangoEx) return {pre:'例句', lab: (ln.w&&ln.ex) ? `${ln.w}-${ln.ex}` : `第${i+1}句`}; if(d.tango) return {pre: ln.kind==='expr' ? 'いろいろな表現' : '單語', lab: ln.lab || String(ln.no||i+1)}; if(ln.lab) return {pre:'', lab:ln.lab}; if(d.drill){ const r = drillNo(ln); if(r) return r; return {pre:ln.tag||'', lab:`第${i+1}句`}; }
+function lineNo(d, i){ const ln = d.lines[i]; if(d.yt) return {pre:'', lab:`第${i+1}句 ${ytClockOf(ln.st)}–${ytClockOf(ln.en)}`}; if(d.mine) return d.myEx ? {pre:'例句', lab:`第${i+1}句`} : d.myForms ? {pre:'動詞變化', lab: ln.lab||''} : {pre:'我的單語', lab: ln.kana||''}; if(d.tangoEx) return {pre:'例句', lab: (ln.w&&ln.ex) ? `${ln.w}-${ln.ex}` : `第${i+1}句`}; if(d.tango) return {pre: ln.kind==='expr' ? 'いろいろな表現' : '單語', lab: ln.lab || String(ln.no||i+1)}; if(ln.lab) return {pre:'', lab:ln.lab}; if(d.drill){ const r = drillNo(ln); if(r) return r; return {pre:ln.tag||'', lab:`第${i+1}句`}; }
   if(ln.scene) return {pre:'', lab:'課本場景標示'};   // 本文：場景卡片不算句數；其餘一張＝課本一個說話輪次／段落
   return {pre:'', lab:`第${d.lines.slice(0, i+1).filter(l => !l.scene).length}句`}; }
 let PM = null;   // 目前開著的課本頁視窗：{el, mode:'side'|'modal', id, ps, i, zoom, go, zoomTo}
@@ -2133,7 +2167,7 @@ function lineHTML(d, i, opts={}){
   const lv = (reveal[key]||0);
   const inRev = !!S.review[key];
   return `<div class="line${S.unf[key]?' unf':''}${JW_PICK===key?' jw-pick':''}" data-key="${key}">
-    <div class="lhead">${ufHTML(key, ln.scene)}<span class="spk ${ln.cls||ln.s}">${esc(sp.name)}</span><span class="small mute">${d.drill&&!opts.showId?`p.${ln.pg}${lineNo(d,i).pre?' '+esc(lineNo(d,i).pre):''}・`:''}${opts.showId?`${d.mine?'⭐ 我的單語':d.mix?'🎧 綜合聽力':d.drill?`${d.l?'文型'+d.drill:'入門'} p.${ln.pg}`:d.situ?`場合使用（課外）第${d.l}課${d.src.label}`:d.src?`第${d.l}課${d.src.label} p.${d.src.page}`:d.id}・`:''}${esc(lineNo(d,i).lab)}</span>
+    <div class="lhead">${ufHTML(key, ln.scene)}<span class="spk ${ln.cls||ln.s}">${esc(sp.name)}</span><span class="small mute">${d.drill&&!opts.showId?`p.${ln.pg}${lineNo(d,i).pre?' '+esc(lineNo(d,i).pre):''}・`:''}${opts.showId?`${d.yt?'▶ YouTube '+esc(d.yt.title):d.mine?'⭐ 我的單語':d.mix?'🎧 綜合聽力':d.drill?`${d.l?'文型'+d.drill:'入門'} p.${ln.pg}`:d.situ?`場合使用（課外）第${d.l}課${d.src.label}`:d.src?`第${d.l}課${d.src.label} p.${d.src.page}`:d.id}・`:''}${esc(lineNo(d,i).lab)}</span>
       <div class="lbtns"><button class="ibtn" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="播放這句">🔊</button><button class="ibtn" data-act="rep" data-d="${d.id}" data-i="${i}" aria-label="重複三次">🔁</button>${jwPickBtn(key, lv>=1)}</div></div>
     ${S.listenFirst&&lv>=1?`<div class="lrv" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv===1?'顯示中文':'隱藏'}">`:''}${lv>=1?`<div class="ja">${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}`:`<button class="hiddenText" data-act="rv" data-k="${key}">👂 先聽聽看… 點這裡顯示日文</button>`}
     ${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}${S.listenFirst&&lv>=1?'</div>':''}
@@ -2261,7 +2295,7 @@ function rerenderLine(d, i, opts){
   const hiddenAgain = S.listenFirst && !(reveal[key]||0);
   if(hiddenAgain && JW_PICK === key) JW_PICK = '';
   if(el.classList.contains('srow')){   // 本文／文型／實用會話: panel is a sibling of the row, keep it
-    const tmp = document.createElement('div'); tmp.innerHTML = el.classList.contains('drow') ? drillRowHTML(d, i) : el.classList.contains('mysrow') ? mySrcRowHTML(d, i) : el.classList.contains('exrow') ? tangoExRowHTML(d, i) : el.classList.contains('myrow') ? myRowHTML(d, i) : el.classList.contains('trow') ? tangoRowHTML(d, i) : rowHTML(d, i);
+    const tmp = document.createElement('div'); tmp.innerHTML = el.classList.contains('drow') ? drillRowHTML(d, i) : el.classList.contains('ytrow') ? ytRowHTML(d, i) : el.classList.contains('mysrow') ? mySrcRowHTML(d, i) : el.classList.contains('exrow') ? tangoExRowHTML(d, i) : el.classList.contains('myrow') ? myRowHTML(d, i) : el.classList.contains('trow') ? tangoRowHTML(d, i) : rowHTML(d, i);
     const nr = tmp.querySelector('.srow');
     if(el.classList.contains('myrow') || el.classList.contains('mysrow')) document.querySelectorAll(`.line[data-key="${key}"]`).forEach((x, n) => { if(n) x.replaceWith(nr.cloneNode(true)); });
     el.replaceWith(nr);
@@ -3129,6 +3163,7 @@ function renderRoute(){
   else if(a==='review') viewReview();
   else if(a==='mix') (b ? viewMixRun(b) : viewMixPick());
   else if(a==='mine') viewMine();
+  else if(a==='yt') viewYt(b ? decodeURIComponent(b) : '');
   else if(a==='p') viewPage(b==='b' ? 'b' : +b, +(h.split('/')[2]||0));
   else if(a==='s'){ let q = ''; try{ q = decodeURIComponent(h.slice(2)); }catch(e){ q = h.slice(2); } viewSearch(q); }
   else viewHome();
@@ -3199,6 +3234,248 @@ async function countView(){
     VC = {total, today}; const el = document.getElementById('viewCount'); if(el) el.textContent = viewCountText();
   }catch(e){ VC = null; }
 }
+/* v3.61 YouTube 逐句聽力（參考印尼語 App 的 YouTube 區）
+   - 資料：yt-data.js（BOOK.youtube）；app.js registerYt() 把每支影片註冊成虛擬對話 yt_<id>，句子 key = yt_<id>:i。
+   - 播放：YouTube IFrame API，跳到句子開頭、播到句尾自動停；🔁 循環、−1s／−2s、倒退步數、速度 0.7／0.85／1（setPlaybackRate）。
+   - 影片和聲音都留在 YouTube，不轉存、不放進離線快取；文字、假名、中文、複習、我的單語、🏷 都可離線。
+   - 設定（影片大小、倒退步數、隱藏影片）存在獨立的 localStorage key nhStudy.yt，不寫入 bunkaListen.v2。 */
+(function(){
+const YT_KEY = 'nhStudy.yt';
+const PREF = (() => { try{ const o = JSON.parse(localStorage.getItem(YT_KEY)||'{}') || {}; return {size: ['S','M','L'].includes(o.size) ? o.size : ((window.innerWidth||800) < 560 ? 'S' : 'M'), back: o.back === 2 ? 2 : 1, hide: !!o.hide}; }catch(e){ return {size:'M', back:1, hide:false}; } })();
+function prefSave(){ try{ localStorage.setItem(YT_KEY, JSON.stringify(PREF)); }catch(e){} }
+const YTS = {player:null, ready:false, vid:'', key:'', d:null, i:-1, st:0, en:0, timer:0, done:null, token:-1, paused:false, loop:'', rate:0, gen:0};
+window.YTS = YTS;
+const isOff = () => navigator.onLine === false;
+const vidOf = id => YT_LIST().find(v => v.id === id);
+const ytUrl = (videoId, t) => `https://www.youtube.com/watch?v=${videoId}${Math.floor(t||0) ? `&t=${Math.floor(t)}s` : ''}`;
+
+/* ---------- IFrame API ---------- */
+let apiP = null;
+function loadApi(){
+  if(window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if(isOff()) return Promise.reject(new Error('offline'));
+  if(apiP) return apiP;
+  apiP = new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { try{ if(typeof prev === 'function') prev(); }catch(e){} res(window.YT); };
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.async = true;
+    s.onerror = () => { apiP = null; rej(new Error('YouTube API')); };
+    document.head.appendChild(s);
+    setTimeout(() => { if(!(window.YT && window.YT.Player)){ apiP = null; rej(new Error('timeout')); } }, 15000);
+  });
+  return apiP;
+}
+function alive(){ try{ return !!(YTS.player && YTS.ready && YTS.player.getIframe && document.body.contains(YTS.player.getIframe())); }catch(e){ return false; } }
+function ensurePlayer(videoId){
+  if(alive() && YTS.vid === videoId) return Promise.resolve(YTS.player);
+  return loadApi().then(YT => new Promise((res, rej) => {
+    const host = document.getElementById('ytPlayer'); if(!host){ rej(new Error('no dock')); return; }
+    if(YTS.player){ try{ YTS.player.destroy(); }catch(e){} }
+    YTS.player = null; YTS.ready = false; YTS.vid = videoId; YTS.rate = 0;
+    const p = new YT.Player('ytPlayer', {videoId, width:'100%', height:'100%',
+      playerVars: {rel:0, playsinline:1, modestbranding:1, cc_load_policy:0, fs:1, controls:1, origin: location.origin},
+      events: {
+        onReady: () => { YTS.player = p; YTS.ready = true; applyRate(); res(p); },
+        onError: ev => { dockNote('這支影片現在無法在這裡播放，請按「在 YouTube App 開啟」。'); rej(ev); },
+        onStateChange: ev => { if(ev && ev.data === 2 && YTS.key && !YTS.paused && YTS.done){ /* 在影片上按了暫停 */ YTS.paused = true; paintRows(); }
+          else if(ev && ev.data === 1 && YTS.paused){ YTS.paused = false; paintRows(); } }
+      }});
+    YTS.player = p;
+  }));
+}
+function applyRate(){
+  const p = YTS.player; if(!p || !YTS.ready) return;
+  const want = spdEq(S.speed, 0.7) ? 0.7 : spdEq(S.speed, 0.85) ? 0.85 : 1;
+  if(YTS.rate === want) return;
+  YTS.rate = want;
+  try{ p.setPlaybackRate(want); }catch(e){}
+  setTimeout(() => { let got = want; try{ got = p.getPlaybackRate(); }catch(e){}
+    if(Math.abs(got - want) > 0.01 && YTS.key){ toast(`YouTube 這支影片目前用 ${got}x 播放（${spdLabel(want)} 不支援）`); } }, 600);
+}
+
+/* ---------- 播放一句 ---------- */
+function clearTimer(){ if(YTS.timer){ clearInterval(YTS.timer); YTS.timer = 0; } }
+function finish(ok){ clearTimer(); const f = YTS.done; YTS.done = null; YTS.key = ''; YTS.paused = false; paintRows(); if(f) f(ok); }
+window.ytHalt = function(){ if(!YTS.done && !YTS.key) return; try{ if(alive()) YTS.player.pauseVideo(); }catch(e){} finish(false); };
+function tick(){
+  if(YTS.token !== playToken){ window.ytHalt(); return; }
+  const p = YTS.player; if(!alive()){ finish(false); return; }
+  applyRate();
+  let t = 0; try{ t = p.getCurrentTime(); }catch(e){ return; }
+  if(t >= YTS.en - 0.05){
+    if(YTS.loop && YTS.loop === YTS.key){ try{ p.seekTo(YTS.st, true); p.playVideo(); }catch(e){} return; }
+    try{ p.pauseVideo(); }catch(e){}
+    finish(true);
+  }
+}
+function startAt(p, at){
+  try{ p.seekTo(at, true); p.playVideo(); }catch(e){}
+  YTS.paused = false; clearTimer(); YTS.timer = setInterval(tick, 80); paintRows();
+}
+/* 給 app.js playLine 用：回傳 Promise<boolean>（播完＝true；被停止／換句＝false） */
+window.ytPlayLine = function(d, i, token, rowKey){
+  const ln = d.lines[i], v = d.yt;
+  if(YTS.done) finish(false);
+  if(isOff()){ dockNote(offMsg()); toast('離線中：影片要連網才能播放'); return Promise.resolve(false); }
+  ensureDock(d);
+  if(PREF.hide){ PREF.hide = false; prefSave(); paintDock(); }
+  YTS.d = d; YTS.i = i; YTS.key = d.id+':'+i; YTS.st = +ln.st; YTS.en = +ln.en; YTS.token = token; YTS.paused = false;
+  const my = ++YTS.gen;
+  const pr = new Promise(res => { YTS.done = res; });
+  paintRows();
+  if(alive() && YTS.vid === v.videoId){ applyRate(); startAt(YTS.player, YTS.st); }   // 同步呼叫（iPhone 需要在點擊當下開始播放）
+  else ensurePlayer(v.videoId).then(p => { if(my !== YTS.gen || !YTS.done) return; applyRate(); startAt(p, YTS.st); })
+    .catch(() => { if(my !== YTS.gen) return; dockNote(isOff() ? offMsg() : '載入 YouTube 失敗，請確認網路，或按「在 YouTube App 開啟」。'); toast('無法載入 YouTube'); finish(false); });
+  return pr;
+};
+function ytToggle(d, i){
+  const key = d.id+':'+i;
+  if(YTS.key === key && YTS.done && alive()){
+    if(YTS.paused){ YTS.paused = false; try{ YTS.player.playVideo(); }catch(e){} }
+    else { YTS.paused = true; try{ YTS.player.pauseVideo(); }catch(e){} }
+    paintRows(); return;
+  }
+  playLine(d, i);
+}
+function ytBack(d, i, n){
+  const key = d.id+':'+i;
+  if(YTS.key === key && YTS.done && alive()){
+    let t = YTS.st; try{ t = YTS.player.getCurrentTime(); }catch(e){}
+    startAt(YTS.player, Math.max(YTS.st, t - n)); return;
+  }
+  playLine(d, i);
+}
+function ytLoop(d, i){
+  const key = d.id+':'+i;
+  if(YTS.loop === key){ YTS.loop = ''; toast('🔁 已關閉循環'); paintRows(); return; }
+  YTS.loop = key; toast('🔁 這一句會一直重複，再按一次停止循環');
+  if(YTS.key !== key || !YTS.done) playLine(d, i); else paintRows();
+}
+function paintRows(){
+  document.querySelectorAll('.ytrow[data-key]').forEach(r => {
+    const k = r.dataset.key, on = YTS.key === k && !!YTS.done, pz = on && YTS.paused;
+    const b = r.querySelector('[data-act="ytplay"]');
+    if(b){ b.textContent = on && !pz ? '⏸' : '▶'; b.classList.toggle('on', on && !pz); b.setAttribute('aria-label', on && !pz ? '暫停這一句' : pz ? '繼續播放這一句' : '播放這一句'); b.title = b.getAttribute('aria-label'); }
+    const l = r.querySelector('[data-act="ytloop"]'); if(l){ const lo = YTS.loop === k; l.classList.toggle('on', lo); l.setAttribute('aria-pressed', lo ? 'true' : 'false'); }
+    r.classList.toggle('ytpaused', pz);
+  });
+  const nb = document.querySelector('[data-act="ytdback"]'); if(nb) nb.disabled = !YTS.key;
+}
+
+/* ---------- 影片面板（S／M／L、倒退 1s／2s、隱藏）：黏在頁面上方，不是全螢幕 ---------- */
+function offMsg(){ return '📴 離線中：影片要連網才能播放。句子文字、假名、中文、複習、我的單語、🏷 註記都可以離線使用；連上網路後再按 ▶。'; }
+function dockHTML(v){
+  return `<div id="ytDock" class="ytdock" data-v="${esc(v.id)}">
+    <div class="ytdbar"><span class="ytdt">▶ ${esc(v.title)}</span>
+      <span class="seg ytsz" role="group" aria-label="影片大小">${['S','M','L'].map(z => `<button type="button" data-act="ytsize" data-z="${z}" class="${PREF.size===z?'on':''}" aria-label="影片${z==='S'?'小':z==='M'?'中':'大'}">${z}</button>`).join('')}</span>
+      <span class="seg ytbk" role="group" aria-label="倒退秒數"><span class="ytbkl">倒退</span>${[1,2].map(n => `<button type="button" data-act="ytbackn" data-n="${n}" class="${PREF.back===n?'on':''}" title="每次倒退 ${n} 秒">${n}s</button>`).join('')}</span>
+      <button type="button" class="btn sm ghost" data-act="ytdback" title="目前這一句倒退 ${PREF.back} 秒"${YTS.key?'':' disabled'}>−${PREF.back}s</button>
+      <button type="button" class="btn sm ghost" data-act="ythide">${PREF.hide ? '顯示影片' : '隱藏'}</button></div>
+    <div class="ytframe sz${PREF.size}${PREF.hide?' hid':''}"><div id="ytPlayer"></div></div>
+    <div class="ytnote${isOff()?'':' hidden'}" data-ytnote>${isOff() ? esc(offMsg()) : ''}</div>
+  </div>`;
+}
+function ensureDock(d){
+  let dock = document.getElementById('ytDock');
+  if(dock && dock.dataset.v === d.yt.id) return dock;
+  if(dock){ if(YTS.player){ try{ YTS.player.destroy(); }catch(e){} } YTS.player = null; YTS.ready = false; YTS.vid = ''; dock.remove(); }
+  const t = document.createElement('div'); t.innerHTML = dockHTML(d.yt); dock = t.firstElementChild;
+  /* 放進頁面上方黏住的播放列（.player），捲動時影片和「全部播放／速度」一起留在畫面上方 */
+  const host = document.querySelector('#view .player') || document.getElementById('ytDockSlot');
+  if(host) host.appendChild(dock); else { const vw = document.getElementById('view'); vw.insertBefore(dock, vw.firstChild); }
+  return dock;
+}
+function paintDock(){
+  const dock = document.getElementById('ytDock'); if(!dock) return;
+  dock.querySelectorAll('[data-act="ytsize"]').forEach(b => b.classList.toggle('on', b.dataset.z === PREF.size));
+  dock.querySelectorAll('[data-act="ytbackn"]').forEach(b => b.classList.toggle('on', +b.dataset.n === PREF.back));
+  const f = dock.querySelector('.ytframe'); if(f){ f.className = `ytframe sz${PREF.size}${PREF.hide?' hid':''}`; }
+  const h = dock.querySelector('[data-act="ythide"]'); if(h) h.textContent = PREF.hide ? '顯示影片' : '隱藏';
+  const nb = dock.querySelector('[data-act="ytdback"]'); if(nb){ nb.textContent = `−${PREF.back}s`; nb.title = `目前這一句倒退 ${PREF.back} 秒`; }
+  document.querySelectorAll('[data-act="ytback"]').forEach(b => { b.textContent = `−${PREF.back}s`; b.title = b.ariaLabel = `倒退 ${PREF.back} 秒`; });
+}
+function dockNote(msg){ const n = document.querySelector('[data-ytnote]'); if(!n) return; n.textContent = msg || ''; n.classList.toggle('hidden', !msg); }
+function netChange(){
+  dockNote(isOff() ? offMsg() : '');
+  const b = document.querySelector('.ytoffbar'); if(b) b.classList.toggle('hidden', !isOff());
+}
+window.addEventListener('online', netChange); window.addEventListener('offline', netChange);
+
+/* ---------- 句子列 ---------- */
+function marksOf(d){ return (d.lines||[]).map((_, i) => d.id+':'+i).filter(k => BM.items[k]); }
+window.ytRowHTML = function(d, i){
+  const ln = d.lines[i], key = d.id+':'+i, lv = (reveal[key]||0), v = d.yt, mk = BM.items[key];
+  const body = lv>=1 ? `<div class="ja">${jaHTML(ln)}</div>${S.showKana&&ln.kana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>${ln.note?`<div class="ytnt small">💡 ${esc(ln.note)}</div>`:''}`:''}` : maskHTML(ln.ja);
+  const on = YTS.key === key && !!YTS.done, pz = on && YTS.paused, lo = YTS.loop === key;
+  return `<div class="line srow ytrow${S.unf[key]?' unf':''}${JW_PICK===key?' jw-pick':''}${pz?' ytpaused':''}" data-key="${key}">
+    <div class="ythead">${ufHTML(key)}<button type="button" class="ytpb${on&&!pz?' on':''}" data-act="ytplay" data-d="${d.id}" data-i="${i}" aria-label="${on&&!pz?'暫停這一句':'播放這一句'}" title="${on&&!pz?'暫停這一句':'播放這一句'}">${on&&!pz?'⏸':'▶'}</button><b class="ytno">${i+1}</b><span class="yttag">句子</span><span class="yttag yy">YouTube</span><a class="yttime" href="${esc(ytUrl(v.videoId, ln.st))}" target="_blank" rel="noopener" title="在 YouTube App 從 ${ytClockOf(ln.st)} 開始播放">${ytClockOf(ln.st)}–${ytClockOf(ln.en)}</a><a class="ytopen" href="${esc(ytUrl(v.videoId, ln.st))}" target="_blank" rel="noopener">在 YouTube App 開啟 ↗</a></div>
+    <div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div>
+    <div class="ytctl">${speedSegHTML()}<span class="ytbtns"><button type="button" class="ibtn s" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="從頭再播一次" title="從頭再播一次">⟲</button><button type="button" class="ibtn s ytbk1" data-act="ytback" data-d="${d.id}" data-i="${i}" aria-label="倒退 ${PREF.back} 秒" title="倒退 ${PREF.back} 秒">−${PREF.back}s</button><button type="button" class="ibtn s${lo?' on':''}" data-act="ytloop" data-d="${d.id}" data-i="${i}" aria-pressed="${lo}" aria-label="循環這一句" title="循環這一句（再按一次停止）">🔁</button>${myStarHTML('y', d.id, i, key, 'ico')}${jwPickBtn(key, lv>=1)}${bmBtn(d, i)}</span></div>
+    ${jwHintHTML(key)}
+    ${mk ? `<div class="ytupto">🏷 練習到這裡・${esc(bmTime(mk.t))}</div>` : ''}
+  </div><div class="srcbox sx" id="src-${key.replace(':','_')}" data-for="${key}"></div>`;
+};
+function marksBarHTML(d){
+  const ks = marksOf(d); if(!ks.length) return `<div class="ytmarks empty small mute" data-ytmarks="${d.id}">🏷 在句子上按 🏷 可以記下「練習到這裡」的時間，可以記很多個。</div>`;
+  const lt = ks.slice().sort((a, b) => (BM.items[b].t||0) - (BM.items[a].t||0))[0];
+  return `<div class="ytmarks" data-ytmarks="${d.id}"><span class="small">🏷 這支影片 <b>${ks.length}</b> 個註記・最新：第${+lt.split(':')[1]+1}句・${esc(bmTime(BM.items[lt].t))}</span> <button type="button" class="btn sm" data-act="bmgo" data-k="${esc(lt)}">從最新的繼續</button>
+    <div class="ytmklist small">${ks.map(k => `<button type="button" class="ytmk" data-act="bmgo" data-k="${esc(k)}">第${+k.split(':')[1]+1}句 ${ytClockOf(DLG[d.id].lines[+k.split(':')[1]].st)}・${esc(bmTime(BM.items[k].t))}</button>`).join('')}</div></div>`;
+}
+window.ytRefreshMarks = function(){
+  document.querySelectorAll('[data-ytmarks]').forEach(el => { const d = DLG[el.dataset.ytmarks]; if(!d) return; const t = document.createElement('div'); t.innerHTML = marksBarHTML(d); el.replaceWith(t.firstElementChild); });
+};
+
+/* ---------- 頁面 ---------- */
+const offBar = () => `<div class="ytoffbar card small${isOff()?'':' hidden'}">📴 現在離線：影片要連網才能播放。句子文字、假名、中文都可以離線看，複習、我的單語、🏷 註記也照常使用。</div>`;
+const foot = () => `<p class="small mute ytfoot">影片和聲音都留在 YouTube（用 YouTube 內嵌播放器播放），本 App 不轉存影片或音檔；這裡只放逐句的文字、假名、中文和時間。字幕由語音辨識整理後逐句核對，若和影片有出入以影片為準。</p>`;
+function viewYtHome(){
+  renderSide('yt');
+  const vs = YT_LIST();
+  $('#view').innerHTML = `<div class="crumb"><a href="#/">首頁</a> › ▶ YouTube</div>
+  <h1>▶ YouTube 逐句聽力</h1>
+  <p class="small mute">課本以外的日文影片，一句一句練聽力：按 ▶ 只播那一句，播完自動停；先聽再點灰條看日文＋假名，再點一次看中文。速度 0.7／0.85／1、🔁 循環、倒退 1 秒／2 秒都可以用。</p>
+  ${offBar()}
+  <div class="grid ytgrid">${vs.map(v => { const d = DLG['yt_'+v.id], n = (v.items||[]).length, mk = marksOf(d).length;
+    return `<a class="card ytcard" href="#/yt/${esc(v.id)}"><div class="lnum">▶ ${esc(v.kind||'影片')}・${n} 句・${ytClockOf(v.duration)}</div><div class="ltitle">${furiHTML(v.furi||v.title)}</div><div class="small mute">${esc(v.zh||'')}</div><div class="small mute">${esc(v.artist||v.channel||'')}</div>${mk?`<div class="small bmcard">🏷 ${mk} 個註記</div>`:''}<div class="small ytblurb">${esc(v.blurb||'')}</div></a>`; }).join('')}</div>
+  ${foot()}`;
+}
+function viewYtVideo(id){
+  const v = vidOf(id), d = v && DLG['yt_'+v.id];
+  if(!d){ viewYtHome(); return; }
+  renderSide('yt:'+v.id);
+  current = {type:'yt', d, idxs: d.lines.map((_, i) => i)};
+  if(!keepReveal) reveal = {};
+  $('#view').innerHTML = `<div class="crumb"><a href="#/">首頁</a> › <a href="#/yt">▶ YouTube</a> › ${esc(v.title)}</div>
+  <h1 class="yth1">${furiHTML(v.furi||v.title)}<span class="small mute">（${esc(v.zh||'')}）</span></h1>
+  <div class="small mute ytmeta">${esc(v.artist||'')}${v.credit?`・${esc(v.credit)}`:''}・頻道 ${esc(v.channel||'')}・${ytClockOf(v.duration)}・${d.lines.length} 句・<a href="${esc(ytUrl(v.videoId, 0))}" target="_blank" rel="noopener">在 YouTube App 開啟整支影片 ↗</a></div>
+  <p class="small mute">${esc(v.blurb||'')}</p>
+  ${offBar()}
+  ${marksBarHTML(d)}
+  ${playerHTML()}
+  <div class="small mute ythelp">按 ▶ 播這一句（播完自動停，再按 ⏸ 暫停）；⟲ 從頭再播；−1s 倒退；🔁 一直重複這一句；☆ 把這一句加進我的單語；先點開句子再按「＋字」可以只加一個單字；🏷 記下練習到這裡；左邊「複習」打勾加入複習清單。</div>
+  <div class="lines ytlines" data-blk>${blkBtn(false)}${d.lines.map((_, i) => ytRowHTML(d, i)).join('')}</div>
+  ${foot()}`;
+  ensureDock(d);
+  bindPlayer();
+  if(!isOff()) ensurePlayer(v.videoId).catch(() => { dockNote(isOff() ? offMsg() : '載入 YouTube 失敗，請確認網路，或按「在 YouTube App 開啟」。'); });
+}
+window.viewYt = function(id){ if(id) viewYtVideo(id); else viewYtHome(); };
+
+/* ---------- 點擊 ---------- */
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-act]'); if(!b) return;
+  const act = b.dataset.act; if(!/^yt/.test(act)) return;
+  e.preventDefault();
+  const d = b.dataset.d ? DLG[b.dataset.d] : null, i = +b.dataset.i;
+  if(act === 'ytplay' && d) ytToggle(d, i);
+  else if(act === 'ytback' && d) ytBack(d, i, PREF.back);
+  else if(act === 'ytloop' && d) ytLoop(d, i);
+  else if(act === 'ytsize'){ PREF.size = b.dataset.z; PREF.hide = false; prefSave(); paintDock(); }
+  else if(act === 'ytbackn'){ PREF.back = +b.dataset.n === 2 ? 2 : 1; prefSave(); paintDock(); toast(`− 按鈕改為倒退 ${PREF.back} 秒`); }
+  else if(act === 'ytdback'){ if(YTS.key && YTS.d) ytBack(YTS.d, YTS.i, PREF.back); }
+  else if(act === 'ythide'){ PREF.hide = !PREF.hide; prefSave(); paintDock(); }
+});
+})();
 window.NhApp = { S, save, LS_KEY, toast, route, refreshView, esc, updateChips };
 route();
 prefetchExtras();

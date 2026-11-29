@@ -1194,3 +1194,71 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
   .jwbox{margin:6px 6px 10px 8px}
   .jwbox .myf-grid{grid-template-columns:1fr}
 }
+
+/* v3.61 YouTube 逐句聽力（大分類，放在第18課下方） */
+.side .ytside{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+.side a.ytcat{font-weight:700;color:var(--alert)}
+.side a.ytsub{padding-left:22px;font-size:13px}
+.card.ythome{grid-column:1/-1;border-left:4px solid var(--alert)}
+.card.ythome .lnum{color:var(--alert)}
+.ythome .ytlist{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ythome .ytli{background:#fff4f2;border:1px solid #f1d1cc;border-radius:8px;padding:3px 8px;font-family:"Hiragino Sans","Noto Sans JP",sans-serif}
+.ytgrid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.ytcard .lnum{color:var(--alert)}
+.ytcard .ltitle{font-size:18px;font-family:"Hiragino Sans","Noto Sans JP",sans-serif}
+.ytblurb{margin-top:6px;color:var(--ink)}
+.yth1 ruby rt{font-size:.5em}
+.ytmeta a{color:var(--blue)}
+.ytoffbar{background:#fff7e6;border-color:#f0d9a8;margin:8px 0}
+.ytmarks{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}
+.ytmarks.empty{background:transparent;border:0;padding:2px 0}
+.ytmklist{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ytmk{border:1px solid #f0d9a8;background:#fffaf0;border-radius:999px;padding:2px 10px;font-size:12px}
+.ytdock{background:#111;border-radius:12px;overflow:hidden;margin:8px 0 2px;box-shadow:0 2px 10px #0003}
+.ytdbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;background:#1d1d1d;color:#eee;font-size:13px}
+.ytdbar .ytdt{flex:1 1 120px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.ytdbar .seg button{background:#2c2c2c;color:#eee;border-color:#444}
+.ytdbar .seg button.on{background:var(--gold);color:var(--teal);border-color:var(--gold)}
+.ytdbar .btn.ghost{background:#2c2c2c;color:#eee;border-color:#444}
+.ytdbar .btn:disabled{opacity:.45}
+.ytbkl{font-size:12px;opacity:.8;margin-right:4px;align-self:center}
+.ytframe{position:relative;width:100%;background:#000;transition:height .2s}
+.ytframe.szS{height:min(150px,30vh)}
+.ytframe.szM{height:min(56.25vw,34vh,420px)}
+.ytframe.szL{height:min(56.25vw,55vh,620px)}
+.ytframe.hid{height:0;overflow:hidden}
+.ytframe iframe,.ytframe #ytPlayer{position:absolute;inset:0;width:100%;height:100%;border:0}
+.ytnote{padding:8px 10px;background:#fff7e6;color:#5a4300;font-size:13px}
+.ytnote.hidden,.ytoffbar.hidden{display:none}
+.ythelp{margin:6px 0 8px}
+.srow.ytrow{display:block;padding:8px 10px;border:1px solid var(--line);background:#fff;border-radius:12px;margin-top:8px}
+.srow.ytrow + .srow.ytrow{margin-top:8px}
+.srow.ytrow.unf{background:#fff3e3}
+.srow.ytrow.playing{background:#f6ecd0;box-shadow:inset 3px 0 0 var(--alert)}
+.ythead{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px}
+.ytpb{width:34px;height:34px;border-radius:50%;border:0;background:var(--alert);color:#fff;font-size:15px;display:grid;place-items:center;flex:none}
+.ytpb.on{background:var(--teal)}
+.ytno{font-size:15px;min-width:1.4em;text-align:center}
+.yttag{font-size:11px;letter-spacing:.04em;border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--mute);background:#f7f7f4}
+.yttag.yy{color:var(--alert);border-color:#f1d1cc;background:#fff4f2}
+.yttime{color:var(--blue);font-variant-numeric:tabular-nums}
+.ytopen{margin-left:auto;color:var(--blue);font-size:12px;white-space:nowrap}
+.srow.ytrow .stext{margin:6px 0 2px}
+.ytnt{margin-top:4px;color:#5b4b14;background:#fffaf0;border-radius:6px;padding:3px 6px}
+.ytctl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.ytctl .seg button,.ytctl .seg[aria-label="速度"] button{padding:2px 8px;font-size:12px;min-height:30px;min-width:auto}
+.ytbtns{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-left:auto}
+.ytbtns .ibtn.s{width:auto;min-width:30px;padding:0 4px}
+.ytbtns .ibtn.s.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.ytupto{margin-top:6px;font-size:12px;color:#7a5a00;border-top:2px dashed #e9c46a;padding-top:4px}
+.ytfoot{margin-top:18px}
+@media (max-width:560px){
+  .ytopen{margin-left:0}
+  .ytctl{flex-wrap:nowrap;gap:4px}
+  .ytctl .seg button,.ytctl .seg[aria-label="速度"] button{padding:2px 5px;font-size:11.5px;min-height:28px}
+  .ytbtns{flex-wrap:nowrap;gap:0}
+  .ytbtns .ibtn.s{min-width:28px;height:28px;padding:0 2px}
+  .ytdbar{gap:4px;padding:5px 6px}
+  .ytdbar .ytdt{flex-basis:100%}
+}
+.ythead .ufam{position:static;width:36px;height:auto;margin:-4px -2px -4px -4px;flex:0 0 auto}
