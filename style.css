@@ -1030,7 +1030,7 @@ details.vfd[open] > summary.vfsum::before{transform:rotate(90deg)}
 .mycard .twmain{flex-wrap:wrap}
 .mysents{border-top:1px dashed var(--line);margin:4px 8px 0;padding:4px 0 2px}
 .mysh{font-size:12px;font-weight:700;color:var(--teal);margin:2px 0 2px 4px}
-.srow.mysrow{grid-template-columns:1.6em minmax(0,1fr) auto;padding:4px 6px}
+.srow.mysrow{grid-template-columns:1.6em minmax(0,1fr);padding:4px 6px;align-items:center}
 .mysrow .tnum{font-size:13px;color:var(--mute);text-align:center;padding-top:6px}
 .mysrow .stext .ja{font-size:16px}
 .mysmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;color:var(--mute);margin:2px 0 2px 2px}
@@ -1050,9 +1050,13 @@ details.vfd[open] > summary.vfsum::before{transform:rotate(90deg)}
 .mynos{margin:6px 10px}
 @media (max-width:560px){ .mypq-btns .mydel{margin-left:0} .myseg button{padding:6px 8px} }
 .srow.mysrow .tnum{grid-column:1;grid-row:1}
-.srow.mysrow .mysmain{grid-column:2;grid-row:1;min-width:0}
-.srow.mysrow .sbtns{grid-column:3;grid-row:1;justify-self:end;padding-top:0}
+.srow.mysrow .twbody{grid-column:2;grid-row:1;flex-direction:column;align-items:flex-start;width:max-content;max-width:100%}
+.srow.mysrow .twmain{display:flex;flex-wrap:nowrap;align-items:center;gap:6px 8px;width:max-content;max-width:100%}
+.srow.mysrow .sbtns{opacity:1;padding-top:0}
 .srow.mysrow .srcbox{grid-column:1/-1}
+.srow.myrow .twbody{flex-direction:column;align-items:flex-start}
+.srow.myrow .twmain{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;width:max-content;max-width:100%}
+.srow.myrow .mymeta{flex:none}
 .mycard > .myask{margin:6px 10px;width:auto}
 /* v3.46 我的單語：依詞性／分類／用途整理 */
 .mygrp{border:1px solid var(--line);border-radius:12px;background:#fff;margin:0 0 8px;overflow:hidden}
@@ -1112,16 +1116,46 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
 .vfexs .zh{display:block;font-size:13px;color:#44503f;margin-top:2px}
 .vfexh{display:block;font-size:11px}
 
-/* v3.53 ☆ 加入我的單語（單語／例句列上可見）；左邊勾選標成「複習」 */
+/* v3.54 單語／例句列緊湊排版：☆ 併入右側按鈕列，不再另起一行 */
 .uflab{display:block;font-size:9px;line-height:1;color:#b36b16;font-weight:700;letter-spacing:.02em;margin-top:1px;pointer-events:none}
 .ufam{flex-direction:column;width:36px;height:40px;padding-top:1px;gap:1px}
 .lhead .ufam{width:34px;height:auto;margin:-4px -2px -4px -6px}
-.trow .tacts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px}
-.srow.exrow .tacts{grid-column:2;grid-row:2;padding:0 0 2px;min-width:0}
-.mystar.row{font-size:13px;font-weight:700;padding:5px 8px;margin:0;opacity:1;white-space:nowrap}
-.mystar.row.on{background:#c9a13b;color:#fff}
-.tstarhint{margin-left:4px}
+.srow.trow{grid-template-columns:32px minmax(0,1fr);align-items:center}
+.srow.trow.twd{grid-template-columns:auto minmax(0,1fr)}
+.srow.trow .twbody{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;width:max-content;max-width:100%}
+.srow.trow .twbody .stext{flex:1 1 auto;min-width:0;min-height:32px}
+.srow.trow .twbody .stext .mask{max-width:100%}
+.srow.trow .texctl,.srow.trow .sbtns{flex:none;opacity:1;padding-top:0}
+.srow.trow .sbtns,.srow.trow:hover .sbtns,.srow.trow:focus-within .sbtns{opacity:1}
+.srow.exrow{padding-top:5px;padding-bottom:5px}
+.srow.exrow .stext{min-height:28px}
+.srow.exrow .stext .mask{margin:5px 0}
+.ibtn.s.mystar.ico{position:relative;color:#8a6a1f;background:#fffdf6;border:1px solid #e0c98a;border-radius:8px;font-size:15px}
+.ibtn.s.mystar.ico.on{color:#fff;background:#c9a13b;border-color:#b88f2c}
+.mystar.ico .msbad{position:absolute;top:-5px;right:-6px;min-width:14px;height:14px;padding:0 3px;border-radius:8px;background:#c9a13b;color:#fff;font-size:9px;font-weight:700;line-height:14px;text-align:center;box-sizing:border-box}
+.mystar.ico.on .msbad{background:#6d4c12}
+.ticoleg{display:flex;flex-wrap:wrap;gap:2px 14px;padding:0 4px 8px;font-size:12px}
+.ticoleg span{white-space:nowrap}
+.ticoleg b{font-weight:700;color:#3d5a3a;margin-right:2px}
+.mymeta{flex-basis:100%}
+/* 例句＋圖示綁成一組，換行時不會把「例句」甩到最右邊 */
+.srow.trow .twacts{display:flex;flex-wrap:nowrap;align-items:center;gap:6px 8px;flex:none;min-width:0}
 @media (max-width:560px){
-  .srow.exrow .tacts{grid-column:2 / -1;grid-row:2}
-  .mystar.row{font-size:12px;padding:4px 7px}
+  .srow.trow,.srow.trow.twd{grid-template-columns:32px minmax(0,1fr);column-gap:6px}
+  .srow.trow.twd{grid-template-columns:auto minmax(0,1fr)}
+  .srow.trow .tnum,.srow.trow .stext,.srow.trow .sbtns,
+  .srow.trow.twd .tleft,.srow.trow.twd .stext,.srow.trow.twd .sbtns{grid-column:auto;grid-row:auto}
+  .srow.trow.twd .tleft{grid-column:1;grid-row:1;align-self:start}
+  .srow.trow .twbody,.srow.trow.twd .twbody{grid-column:2;grid-row:1;width:max-content;max-width:100%}
+  .srow.exrow .twbody{width:100%;flex-wrap:nowrap}
+  .tlist.timg-md .srow.trow.twd,
+  .tlist.timg-lg .srow.trow.twd{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto}
+  .tlist.timg-md .srow.trow.twd .tleft,
+  .tlist.timg-lg .srow.trow.twd .tleft{grid-column:1;grid-row:1}
+  .tlist.timg-md .srow.trow.twd .stext,
+  .tlist.timg-lg .srow.trow.twd .stext,
+  .tlist.timg-md .srow.trow.twd .sbtns,
+  .tlist.timg-lg .srow.trow.twd .sbtns{grid-column:auto;grid-row:auto}
+  .tlist.timg-md .srow.trow.twd .twbody,
+  .tlist.timg-lg .srow.trow.twd .twbody{grid-column:2;grid-row:1;width:max-content;max-width:100%}
 }
