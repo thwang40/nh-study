@@ -1147,8 +1147,14 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
   .srow.trow .tnum,.srow.trow .stext,.srow.trow .sbtns,
   .srow.trow.twd .tleft,.srow.trow.twd .stext,.srow.trow.twd .sbtns{grid-column:auto;grid-row:auto}
   .srow.trow.twd .tleft{grid-column:1;grid-row:1;align-self:start}
-  .srow.trow .twbody,.srow.trow.twd .twbody{grid-column:2;grid-row:1;width:max-content;max-width:100%}
-  .srow.exrow .twbody{width:100%;flex-wrap:nowrap}
+  /* v3.57：窄螢幕時字與圖示不要搶同一行。打開的例句把圖示放到句子下一行靠右；收合的單語列圖示改換行，不要被裁掉。電腦版維持上一版。 */
+  .srow.trow .twbody,.srow.trow.twd .twbody{grid-column:2;grid-row:1;width:100%;max-width:100%;flex-wrap:wrap}
+  .srow.trow .twacts{flex-wrap:wrap;max-width:100%}
+  .srow.exrow:has(.stext:not(.masked)) .stext{flex:1 1 100%;max-width:100%;min-width:0}
+  .srow.exrow:has(.stext:not(.masked)) .sbtns{flex:1 1 100%;justify-content:flex-end}
+  /* 還沒打開的例句：遮罩可縮，圖示跟遮罩同一行（和 3.54 一樣） */
+  .srow.exrow:has(.stext.masked) .twbody{flex-wrap:nowrap}
+  .srow.exrow:has(.stext.masked) .stext{flex:1 1 auto;min-width:0}
   .tlist.timg-md .srow.trow.twd,
   .tlist.timg-lg .srow.trow.twd{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto}
   .tlist.timg-md .srow.trow.twd .tleft,
@@ -1158,5 +1164,5 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
   .tlist.timg-md .srow.trow.twd .sbtns,
   .tlist.timg-lg .srow.trow.twd .sbtns{grid-column:auto;grid-row:auto}
   .tlist.timg-md .srow.trow.twd .twbody,
-  .tlist.timg-lg .srow.trow.twd .twbody{grid-column:2;grid-row:1;width:max-content;max-width:100%}
+  .tlist.timg-lg .srow.trow.twd .twbody{grid-column:2;grid-row:1;width:100%;max-width:100%}
 }
