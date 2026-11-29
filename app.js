@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.61';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.62';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -461,6 +461,7 @@ function jwOpen(el){
   const ja = el.dataset.ja || '', kana = el.dataset.kana || '';
   if(!ja && !kana) return;
   const info = jwInfo(ja, kana), key = jwSrcKey(el), exist = myFind(jwQuery(info)) || jwMineHit(ja, kana, key);
+  if(el.dataset.pos && !info.pos) info.pos = el.dataset.pos;
   jwClose(); el.classList.add('open');
   const host = jwHost(el); if(!host) return;
   const sent = (key && bmLine(key) && bmLine(key).ln.ja) || '';
@@ -480,9 +481,13 @@ function jwOpen(el){
     host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div>${info.zh?`<div class="jwpop-zh">${esc(info.zh)}</div>`:''}<div class="jwpop-b"><button type="button" class="btn sm" data-act="jwsadd">⭐ 加入我的單語</button><button type="button" class="btn sm ghost" data-act="jwscancel">取消</button></div></div>`;
     host._jw = {info, key};
   } else {
-    const it = {ja: info.ja===info.kana?'':info.ja, kana: info.kana||info.ja, zh:'', note: sent};
-    const w = it.ja ? `<ruby>${esc(it.ja)}<rt>${esc(it.kana)}</rt></ruby>` : esc(it.kana);
-    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div><div class="small mute">課本單字表裡沒有這個字，請補中文後儲存。這一句會一併記成出處。</div>${myFormHTML(it)}</div>`;
+    const surf = el.dataset.surf || '';
+    const pos = el.dataset.pos || info.pos || '';
+    const note = (surf && surf !== (info.ja||'') && surf !== (info.kana||'')) ? ('出現形：' + surf + '。' + (sent || '')) : sent;
+        const it = {ja: info.ja||'', kana: info.kana||info.ja, zh:'', note, pos};
+    const w = (it.ja && it.ja !== it.kana) ? `<ruby>${esc(it.ja)}<rt>${esc(it.kana)}</rt></ruby>` : esc(it.kana||it.ja);
+    const hint = surf && surf !== (it.ja||it.kana) ? `這一句裡是「${esc(surf)}」，已改成辭書形。` : '課本單字表裡沒有這個字，請補中文後儲存。';
+    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div><div class="small mute">${hint}這一句會一併記成出處。</div>${myFormHTML(it)}</div>`;
     const f = host.querySelector('form.myform'); if(f){ if(key) f.dataset.src = key; const h = f.querySelector('.myf-h'); if(h) h.textContent = '⭐ 加入我的單語'; const zh = f.querySelector('input[name="zh"]'); if(zh) setTimeout(() => zh.focus({preventScroll:true}), 30); }
     host._jw = {info, key};
   }
@@ -1539,11 +1544,16 @@ function furiHTML(src){
   return out + esc(src.slice(last));
 }
 /* v3.59 選字分段：漢字《かな》後面的送り假名要跟漢字同一詞（住《す》んでいます → 住んで／すんで）。
-   ます・です・います 這類詞尾另外切開，不會把「んでいます」當成一個可以加入的字。
+   ます・です 這類詞尾另外切開，不會把「んでいます」當成一個可以加入的字。
+   v3.62 純平假名的內容語（もらいました→もらう、あげました→あげる）也可以點；助詞、です／ます／たい 仍不單獨成詞。
    預設這些 .jw 只是標記，要先按「＋字」才可以點。 */
-const JW_SKIP = new Set('は が を に で と も の へ や か ね よ な わ さ ぞ ぜ ば て た だ ん です ます でした ました ません ですか ますか から まで より ほど だけ しか など ので のに ても ては たら たり なら つつ ながら って'.split(' '));
+const JW_SKIP = new Set('は が を に で と も の へ や か ね よ な わ さ ぞ ぜ ば て た だ ん です ます でした ました ません ですか ますか たい から まで より ほど だけ しか など ので のに ても ては たら たり なら つつ ながら って'.split(' '));
 const JW_PUNCT = /[。、．，！？!?…・「」『』（）()\[\]［］\s,.\u3000]/g;
-const JW_TAIL = 'ませんでした ませんか ましたか でしたか いませんでした いません いました います ありません ました ません ましょう ますか ますが ます でした ですか ですよ です だった だろう でしょう いる いた'.split(' ').sort((a,b)=>b.length-a.length);
+const JW_TAIL = 'ませんでした ませんか ましたか でしたか いませんでした いません いました います ありませんでした ありません ました ません ましょう ますか ますが ます でした ですか ですよ です だった だろう でしょう いる いた'.split(' ').sort((a,b)=>b.length-a.length);
+const JW_TAI = 'たくありませんでした たくありません たくなかった たかったです たかった たいです たくない たい みたい いたい'.split(' ').sort((a,b)=>b.length-a.length);
+const JW_MASU = 'ませんでした ませんか ましたか ましょう ました ません ますか ますが ます'.split(' ').sort((a,b)=>b.length-a.length);
+const JW_COPULA_VERB = {'います':{ja:'いる',kana:'いる',pos:'v2'},'いました':{ja:'いる',kana:'いる',pos:'v2'},'いません':{ja:'いる',kana:'いる',pos:'v2'},'いませんでした':{ja:'いる',kana:'いる',pos:'v2'},'いる':{ja:'いる',kana:'いる',pos:'v2'},'いた':{ja:'いる',kana:'いる',pos:'v2'},'あります':{ja:'ある',kana:'ある',pos:'v1'},'ありません':{ja:'ある',kana:'ある',pos:'v1'},'ありませんでした':{ja:'ある',kana:'ある',pos:'v1'},'ある':{ja:'ある',kana:'ある',pos:'v1'},'あった':{ja:'ある',kana:'ある',pos:'v1'}};
+const JW_ADV = 'なかなか もちろん とりあえず ときどき いつも ゆっくり はっきり いっしょに ちょっと ずっと もっと とても たぶん やはり すぐに すぐ よく まだ また もう どうぞ どうも たまに きっと だいたい ちゃんと けっこう'.split(' ').sort((a,b)=>b.length-a.length);
 function jwSkip(s){ const t = String(s||'').replace(JW_PUNCT,''); return !t || JW_SKIP.has(t); }
 function jwLeadHira(s){ const m = String(s||'').match(/^[ぁ-ゖー]+/); return m ? m[0] : ''; }
 function jwOkuriClean(s){
@@ -1636,33 +1646,97 @@ function jwLemma(ja, kana, rest){
 function jwIsBareTail(s){
   const t = String(s||'').replace(JW_PUNCT,'');
   if(!t || !/^[ぁ-ゖー]+$/.test(t)) return false;
-  if(JW_SKIP.has(t) || JW_TAIL.indexOf(t) >= 0) return true;
-  return /^(んで|て|で|い|き|ぎ|ち|に|び|み|り|し)+(ます|ました|ません|ましょう|いる|いた|います|いました|いません)/.test(t);
+  if(JW_COPULA_VERB[t]) return false; /* います／あります 本身是動詞，不是詞尾 */
+  if(JW_SKIP.has(t) || JW_TAI.indexOf(t) >= 0) return true;
+  if(JW_TAIL.indexOf(t) >= 0) return true;
+  return /^(んで|て|で|い|き|ぎ|ち|に|び|み|り|し)+(ます|ました|ません|ましょう|いる|いた|います|いました|いません)$/.test(t);
 }
-function jwWrap(ja, kana, inner){
+function jwWrap(ja, kana, inner, meta){
   if(!ja || jwSkip(ja) || jwIsBareTail(ja)) return inner;
-  return `<span class="jw" data-ja="${esc(ja)}" data-kana="${esc(kana||'')}">${inner}</span>`;
+  const pos = meta && meta.pos ? ` data-pos="${esc(meta.pos)}"` : '';
+  const surf = meta && meta.surf ? ` data-surf="${esc(meta.surf)}"` : '';
+  return `<span class="jw" data-ja="${esc(ja)}" data-kana="${esc(kana||'')}"${pos}${surf}>${inner}</span>`;
 }
+function jwHiraLemma(stem, rest){
+  const t = String(stem||'');
+  const known = {もら:{ja:'もらう',kana:'もらう',pos:'v1'},あげ:{ja:'あげる',kana:'あげる',pos:'v2'},くれ:{ja:'くれる',kana:'くれる',pos:'v2'},し:{ja:'する',kana:'する',pos:'v3'},でき:{ja:'できる',kana:'できる',pos:'v2'},わかり:{ja:'わかる',kana:'わかる',pos:'v1'},あり:{ja:'ある',kana:'ある',pos:'v1'},い:{ja:'いる',kana:'いる',pos:'v2'},き:{ja:'来る',kana:'くる',pos:'v3'}}[t];
+  const masu = rest && /^(ます|ました|ません|ましょう|たい|たく|たか)/.test(rest);
+  if(known && masu) return known;
+  if(masu){
+    const hits = [];
+    if(typeof jwLookup === 'function'){
+      jwMasuCands(t, t).forEach(c => { const h = jwLookup(c.ja, c.kana); if(h) hits.push(h); });
+    }
+    const uniq = [];
+    hits.forEach(h => { if(!uniq.some(x => x.ja === h.ja && x.kana === h.kana)) uniq.push(h); });
+    if(uniq.length === 1) return {ja: uniq[0].ja, kana: uniq[0].kana, pos: uniq[0].pos||''};
+    if(t === 'し') return {ja:'する', kana:'する', pos:'v3'};
+    if('えけせてねへめれげぜでべぺ'.includes(t.slice(-1))) return {ja: t + 'る', kana: t + 'る', pos:'v2'};
+    const u = JW_I2U[t.slice(-1)];
+    if(u) return {ja: t.slice(0, -1) + u, kana: t.slice(0, -1) + u, pos:'v1'};
+  }
+  if(/い$/.test(t) && rest && /^(です|でした|ではありません|ではない)/.test(rest)) return {ja:t, kana:t, pos:'ai'};
+  if(JW_ADV.indexOf(t) >= 0) return {ja:t, kana:t, pos:'adv'};
+  return {ja:t, kana:t};
+}
+function jwLeadAdv(s){
+  for(const a of JW_ADV){
+    if(s === a) return a;
+    if(s.startsWith(a) && s.length > a.length){
+      const rest = s.slice(a.length);
+      if(/^(ます|ました|ません|です|でした)/.test(rest)) continue;
+      if(JW_COPULA_VERB[rest] || /[ぁ-ゖー]{2,}(ます|ました|ません|ましょう|たい|ない|です|$)/.test(rest) || /^(もら|あげ|くれ|し|でき|わかり|あり|い[まま]|わか)/.test(rest)) return a;
+    }
+  }
+  return '';
+}
+function jwAfterTe(s){ return /(?:って|んで|いて|いで|て)$/.test(s||''); }
 function jwNextPart(s){
   let best = '';
   for(const p of JW_LEAD){ if(s.startsWith(p) && p.length > best.length) best = p; }
   for(const p of JW_TAIL){ if(s.startsWith(p) && p.length > best.length) best = p; }
-  if(s.startsWith('も') && !/^(もう|もし|もっと|もち)/.test(s) && 1 > best.length) best = 'も';
+  /* もらいました／もっている：も 不是助詞。林さんもよく：も 才是助詞。 */
+  if(s.startsWith('も') && !/^(もう|もし|もっと|もち|もら|もど|もえ|もが|もて|もっ)/.test(s) && 1 > best.length) best = 'も';
   return best;
 }
-function plainHiraHTML(text){
-  let s = String(text||''), out = '';
+function plainHiraHTML(text, afterTe){
+  let s = String(text||''), out = '', te = !!afterTe;
   while(s){
+    const adv = jwLeadAdv(s);
+    if(adv && adv.length < s.length){
+      out += jwWrap(adv, adv, esc(adv), {pos:'adv'});
+      s = s.slice(adv.length);
+      te = false;
+      continue;
+    }
     const p = jwNextPart(s);
+    if(p && JW_COPULA_VERB[p] && te){ out += esc(p); s = s.slice(p.length); te = false; continue; }
+    if(p && JW_COPULA_VERB[p]){
+      const lem = JW_COPULA_VERB[p];
+      out += jwWrap(lem.ja, lem.kana, esc(p), {pos: lem.pos, surf: p !== lem.ja ? p : ''});
+      s = s.slice(p.length);
+      te = false;
+      continue;
+    }
     if(p && (jwSkip(p) || jwIsBareTail(p))){ out += esc(p); s = s.slice(p.length); continue; }
     let cut = s.length;
     for(let i = 1; i < s.length; i++){
       const n = jwNextPart(s.slice(i));
-      if(n && (jwSkip(n) || jwIsBareTail(n))){ cut = i; break; }
+      const tail = s.slice(i);
+      if(n && JW_COPULA_VERB[n] && /[ぁ-ゖー]/.test(s.slice(0, i))) continue; /* もらいました：不要在 いました 切開，要在 ました 切 */
+      if(n && (jwSkip(n) || jwIsBareTail(n) || JW_TAI.some(t => tail === t || tail.startsWith(t)))){ cut = i; break; }
+      if(!n && JW_TAI.some(t => tail === t || tail.startsWith(t))){ cut = i; break; }
     }
-    const tok = s.slice(0, cut);
-    out += (jwSkip(tok) || jwIsBareTail(tok)) ? esc(tok) : jwWrap(tok, tok, esc(tok));
-    s = s.slice(cut);
+    const tok = s.slice(0, cut), rest = s.slice(cut);
+    const lem = jwHiraLemma(tok, rest);
+    let take = cut, surf = tok;
+    const tai = JW_TAI.find(t => rest.startsWith(t));
+    const masu = JW_MASU.find(t => rest.startsWith(t));
+    if(tai && !jwSkip(tok) && !jwIsBareTail(tok)){ surf = tok + tai; take = cut + tai.length; }
+    else if(masu && !jwSkip(tok) && !jwIsBareTail(tok)){ surf = tok + masu; take = cut + masu.length; }
+    out += (jwSkip(tok) || jwIsBareTail(tok)) ? esc(tok) : jwWrap(lem.ja, lem.kana, esc(surf), {pos: lem.pos, surf: surf !== lem.ja ? surf : ''});
+    s = s.slice(take);
+    te = jwAfterTe(tok);
   }
   return out;
 }
@@ -1700,9 +1774,20 @@ function furiTapHTML(src){
     } else {
       const after = src.slice(m.index + m[0].length);
       const [okuri, rest] = jwSplitOkuri(jwLeadHira(after));
-      const lem = jwLemma(m[2] + okuri, m[3] + okuri, rest);
-      out += jwWrap(lem.ja, lem.kana, `<ruby>${esc(m[2])}<rt>${esc(m[3])}</rt></ruby>${esc(okuri)}`);
-      last = m.index + m[0].length + okuri.length;
+      let lastPos = m.index + m[0].length + okuri.length;
+      let more = src.slice(lastPos);
+      /* 行《い》き【たい】／歩いて【みたい】／眺めて【いたい】：たい類要跟前面的動詞同一詞，不要單獨成詞。 */
+      const taiM = more.match(/^(【(たくなかった|たかった|たいです|たくない|たい|みたい|いたい)】|(たくなかった|たかったです|たかった|たいです|たくない|たい|みたい|いたい))/);
+      let tai = '';
+      if(taiM){ tai = taiM[2] || taiM[3]; lastPos += taiM[0].length; more = src.slice(lastPos); }
+      const stem = m[2] + okuri;
+      const rest2 = (tai && !jwAfterTe(okuri) && !jwAfterTe(stem)) ? 'ます' : (tai ? '' : rest);
+      const lem = jwLemma(stem, m[3] + okuri, rest2);
+      const surf = m[2] + okuri + tai;
+      out += jwWrap(lem.ja, lem.kana, `<ruby>${esc(m[2])}<rt>${esc(m[3])}</rt></ruby>${esc(okuri)}${esc(tai)}`, {surf: surf !== lem.ja ? surf : ''});
+      const peeled = (!tai && rest && src.slice(lastPos).startsWith(rest)) ? rest : '';
+      if(peeled){ out += plainHiraHTML(peeled, jwAfterTe(okuri)); lastPos += peeled.length; }
+      last = lastPos;
       re.lastIndex = last;
       continue;
     }

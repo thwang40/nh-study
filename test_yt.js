@@ -31,4 +31,28 @@ t('no re-hosted YouTube audio/video', () => {
   assert.ok(!/googlevideo|\.webm|\.m4a/.test(fs.readFileSync(__dirname + '/yt-data.js', 'utf8')));
 });
 t('YouTube category sits right after the lesson list (below 第18課)', () => assert.ok(/\.join\(''\) \+ ytSideHTML\(cur\)/.test(app) && /\.join\(''\)\}\$\{ytHomeHTML\(\)\}<\/div>/.test(app)));
+
+const vm = require('vm');
+function loadTok(){
+  const start = app.indexOf('const JW_SKIP =');
+  const end = app.indexOf('function jaHTML');
+  function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  const ctx = {};
+  vm.runInNewContext(esc.toString() + ';\n' + app.slice(start, end), ctx);
+  return ctx;
+}
+t('YouTube sentences: たい / い are not standalone words', () => {
+  const ctx = loadTok();
+  const dec = s => s.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+  const tokens = html => {
+    const out = []; const re = /data-ja="([^"]*)"/g; let m;
+    while((m = re.exec(html))) out.push(dec(m[1]));
+    return out;
+  };
+  Y.videos.forEach(v => v.items.forEach(it => {
+    const jas = tokens(ctx.furiTapHTML(it.furi));
+    assert.ok(!jas.includes('たい'), it.id + ' standalone たい: ' + jas.join(','));
+    assert.ok(!jas.includes('い'), it.id + ' standalone い: ' + jas.join(','));
+  }));
+});
 console.log(n + ' tests passed');

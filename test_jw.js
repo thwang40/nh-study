@@ -205,5 +205,49 @@ t('jwMineHit：出處已關閉（on:0）不對', () => {
   assert.strictEqual(jwMineHit('行く','いく','t11e:59', items2), null);
 });
 
+t('もらいました → 辭書形 もらう，助詞不可點', () => {
+  const a = tokens(furiTapHTML('【姉《あね》】に洋服《ようふく》をもらいました。'));
+  const b = tokens(plainTapHTML('姉に洋服をもらいました。'));
+  for(const toks of [a, b]){
+    assert.ok(has(toks, 'もらう', 'もらう') || has(toks, 'もらう'), jas(toks));
+    assert.ok(has(toks, '姉') || has(toks, '姉', 'あね'), jas(toks));
+    assert.ok(has(toks, '洋服') || has(toks, '洋服', 'ようふく'), jas(toks));
+    assert.ok(!has(toks, 'ら'), 'should not offer ら: ' + jas(toks));
+    assert.ok(!has(toks, 'もらいました'), 'dict form expected, got ' + jas(toks));
+    for(const p of ['に','を','は','が','も']) assert.ok(!has(toks, p), p);
+  }
+});
+
+t('あげました・くれました・します・できます・わかりました・あります・います', () => {
+  assert.ok(has(tokens(plainTapHTML('友達にあげました。')), 'あげる'));
+  assert.ok(has(tokens(plainTapHTML('母がくれました。')), 'くれる'));
+  assert.ok(has(tokens(furiTapHTML('勉強《べんきょう》をします。')), 'する'));
+  assert.ok(has(tokens(plainTapHTML('日本語ができます。')), 'できる'));
+  const w = tokens(plainTapHTML('よくわかりました。'));
+  assert.ok(has(w, 'わかる'), jas(w));
+  assert.ok(has(w, 'よく'), jas(w));
+  assert.ok(has(tokens(furiTapHTML('本《ほん》があります。')), 'ある'));
+  const iru = tokens(plainTapHTML('あそこにいます。'));
+  assert.ok(has(iru, 'いる'), jas(iru));
+  assert.ok(!has(iru, 'います'), jas(iru));
+});
+
+t('住んでいます 的 います 是補助動詞，不要單獨成詞', () => {
+  const toks = tokens(furiTapHTML('【祖母《そぼ》】は田舎《いなか》に住《す》んでいます。'));
+  assert.ok(has(toks, '住んで', 'すんで') || has(toks, '住む'), jas(toks));
+  assert.ok(!has(toks, 'いる') && !has(toks, 'います') && !has(toks, 'んでいます'), jas(toks));
+});
+
+t('YouTube 行きたい／みたい／いたい：たい 和 い 不可單獨成詞', () => {
+  const a = tokens(furiTapHTML('どこか遠《とお》くへ行《い》き【たい】'));
+  assert.ok(!has(a, 'たい'), jas(a));
+  assert.ok(!has(a, 'い'), jas(a));
+  assert.ok(has(a, '行き') || has(a, '行く') || has(a, '行きたい'), jas(a));
+  const b = tokens(furiTapHTML('知《し》らない街《まち》を歩《ある》いて【みたい】'));
+  assert.ok(!has(b, 'たい') && !has(b, 'みたい') && !has(b, 'い'), jas(b));
+  const c = tokens(furiTapHTML('知《し》らない海《うみ》を眺《なが》めて【いたい】'));
+  assert.ok(!has(c, 'たい') && !has(c, 'いたい') && !has(c, 'い'), jas(c));
+});
+
 if(fail){ console.error('\n' + fail + ' failed / ' + n); process.exit(1); }
 console.log('\n' + n + ' passed');
