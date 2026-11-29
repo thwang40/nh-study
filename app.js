@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.52';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.53';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -94,7 +94,8 @@ Object.entries(B.situ || {}).forEach(([did, sits]) => { const d = DLG[did]; if(!
   const v = {id:did+'-x', l:d.l, title:d.title, scene:d.scene, sp, src:d.src, situ:did, lines, groups};
   SITUD[did] = v; DLG[v.id] = v; });
 /* 還不熟悉 checkbox: S.unf[key] = timestamp */
-function ufHTML(key, scene){ if(scene) return ''; const on = !!S.unf[key]; return `<label class="ufam" title="還不熟悉"><input type="checkbox" data-uf="${key}" aria-label="標記為還不熟悉"${on?' checked':''}></label>`; }
+function ufHTML(key, scene){ if(scene) return ''; const on = !!S.unf[key];
+  return `<label class="ufam" title="加入複習清單（還不熟悉）。這不是「我的單語」；要加到「我的單語」請按 ☆"><input type="checkbox" data-uf="${key}" aria-label="加入複習清單（還不熟悉）"${on?' checked':''}><span class="uflab">複習</span></label>`; }
 function revCount(){ return new Set(Object.keys(S.review).concat(Object.keys(S.unf||{}))).size; }
 function revKeys(){ const ok = k => { const [id,i] = k.split(':'); return DLG[id] && DLG[id].lines[+i]; };
   return { unf: Object.keys(S.unf).filter(ok).sort((a,b)=>S.unf[b]-S.unf[a]), rev: Object.keys(S.review).filter(ok).sort((a,b)=>S.review[b].t-S.review[a].t) }; }
@@ -263,15 +264,18 @@ function myTime(ts){ return ts ? bmTime(ts) : '日期不明'; }
 function mySrcLabel(key){ const x = bmLine(key); return x ? `第${x.d.l}課 ${bmLabel(key)}` : key; }
 function myLessons(it){ const s = new Set(); mySrcKeys(it).forEach(k => { const x = bmLine(k); if(x) s.add(x.d.l); });
   const m = String(it.ref||'').match(/^t:(\d+):/); if(m) s.add(+m[1]); const v = /^v:/.test(it.ref||'') && B.vocab[it.ref.slice(2)]; if(v && typeof v.l === 'number') s.add(v.l); return [...s]; }
-function myStarHTML(kind, a, b, key, big){
+function myStarHTML(kind, a, b, key, mode){
   const info = myRefInfo(kind, a, b); if(!info) return '';
+  const big = mode===true || mode==='big', row = mode==='row';
   const id = myFind(info), ks = id ? mySrcKeys(MY.items[id]) : [], on = ks.includes(key), n = ks.length, has = !!id;
   const hint = on ? (n > 1 ? `共 ${n} 句` : '') : (n ? `已存 ${n} 句` : (has ? '已在我的單語' : ''));
   const lab = on ? '已在我的單語（按一下只移除這一句）' : '加入我的單語（連同這一句）';
-  return `<button type="button" class="mystar${big?' big':''}${on?' on':''}" data-act="mystar" data-kind="${kind}" data-a="${esc(String(a))}" data-b="${esc(String(b))}" data-k="${key}" aria-pressed="${on}" aria-label="${lab}" title="${lab}">${on?'★':'☆'}${big?(on?' 已在我的單語':' 加入我的單語'):''}${hint?`<small>${hint}</small>`:''}</button>`;
+  const txt = (big || row) ? (on ? ' 已加入我的單語' : ' 加入我的單語') : '';
+  return `<button type="button" class="mystar${big?' big':''}${row?' row':''}${on?' on':''}" data-act="mystar" data-kind="${kind}" data-a="${esc(String(a))}" data-b="${esc(String(b))}" data-k="${key}" aria-pressed="${on}" aria-label="${lab}" title="${lab}">${on?'★':'☆'}${txt}${hint?`<small>${hint}</small>`:''}</button>`;
 }
 function myPaintStars(){ document.querySelectorAll('[data-act="mystar"]').forEach(b => { if(b.dataset.armed) return; const t = document.createElement('span');
-  t.innerHTML = myStarHTML(b.dataset.kind, b.dataset.a, b.dataset.b, b.dataset.k, b.classList.contains('big')); if(t.firstElementChild) b.replaceWith(t.firstElementChild); });
+  const mode = b.classList.contains('big') ? 'big' : b.classList.contains('row') ? 'row' : false;
+  t.innerHTML = myStarHTML(b.dataset.kind, b.dataset.a, b.dataset.b, b.dataset.k, mode); if(t.firstElementChild) b.replaceWith(t.firstElementChild); });
   const sl = document.querySelector('#side a[href="#/mine"]'); if(sl) sl.textContent = `⭐ 我的單語（${myList().length}）`; }
 function myClearRev(id){ Object.keys(reveal).forEach(k => { if(k.startsWith('mys_'+id+':')) delete reveal[k]; }); }
 function myStarTap(b){
@@ -609,7 +613,7 @@ function myPracticeHTML(L){
   let sent = '', ns = 0;
   if(sd){ ns = sd.lines.length; let k = MYV.qk[id]; if(k == null || k >= ns){ k = Math.floor(Math.random() * ns); MYV.qk[id] = k; } sent = `<div class="mysents">${mySrcRowHTML(sd, k)}</div>`; }
   else if(ed){ ns = ed.lines.length; let k = MYV.qk[id]; if(k == null || k >= ns){ k = Math.floor(Math.random() * ns); MYV.qk[id] = k; } sent = `<div class="mysents"><div class="mysh">例句</div>${tangoExRowHTML(ed, k)}</div>`; }
-  else sent = `<div class="small mute mynos">這個字還沒有句子（在課文的 🙋 出處裡按 ☆ 加入，或跟我說幫你配例句）。</div>`;
+  else sent = `<div class="small mute mynos">這個字還沒有句子（在單語或例句按 ☆ 加入，或跟我說幫你配例句）。</div>`;
   const lab = myLessons(it).map(l => lessonLabel(l)).join('・') || '自己輸入';
   return `<div class="card mypq" data-my="${id}">
     <div class="mypq-h"><b>${qi+1} / ${n}</b><span class="small mute">・${esc(lab)}・加入 ${esc(myTime(it.t))}</span></div>
@@ -661,10 +665,10 @@ function viewMine(){
     ${all.length ? `<button type="button" class="btn sm ghost" data-act="myexport" title="下載成 JSON 檔（也會複製到剪貼簿）">⤓ 匯出</button>` : ''}
   </div></div>
   ${myFormFor === '' ? `<div class="card myformcard">${myFormHTML(null)}</div>` : ''}
-  ${all.length ? `<p class="small mute mylead">共 ${all.length} 個字${nsent ? `・${nsent} 句出處句子` : ''}。先聽，再點灰條：第 1 次顯示日文＋假名、第 2 次加中文。在本文、實用會話、單語的 🙋 出處裡按 ☆ 就能把字連同那一句加進來；同一個字可以從很多句子加入。${pend ? `有 ${pend} 個字還沒配自然語音或例句（先用裝置內建語音）。` : ''}</p>
+  ${all.length ? `<p class="small mute mylead">共 ${all.length} 個字${nsent ? `・${nsent} 句出處句子` : ''}。先聽，再點灰條：第 1 次顯示日文＋假名、第 2 次加中文。在單語、例句，或本文、實用會話的 🙋 出處裡按 ☆，就能把字連同那一句加進來；同一個字可以從很多句子加入。左邊打勾是加入複習清單，不是我的單語。${pend ? `有 ${pend} 個字還沒配自然語音或例句（先用裝置內建語音）。` : ''}</p>
   ${tools}
   ${!L.length ? `<div class="card small mute">這個篩選裡沒有字。</div>` : prac ? myPgBar(LP) + myPracticeHTML(LP) : MYV.group !== 'none' ? myGroupsHTML(L, MYV.group) : `<div class="tlist timg-sm mylist" data-blk><div class="blkbar">${blkBtn(false)}</div>${L.map(myCardHTML).join('')}</div>`}`
-  : (myFormFor === '' ? '' : `<div class="card myempty"><div class="myempty-ic">⭐</div><div><b>還沒有自己的單語</b><div class="small mute">兩種加法：① 在本文、實用會話、單語的句子按 🙋 打開出處，在單字旁按 ☆，會連同那一句一起存；② 課本以外看到、聽到的新字，按「＋ 新增單語」輸入日文、假名、中文。</div></div></div>`)}
+  : (myFormFor === '' ? '' : `<div class="card myempty"><div class="myempty-ic">⭐</div><div><b>還沒有自己的單語</b><div class="small mute">兩種加法：① 在單語或例句按 ☆（也可以在本文、實用會話按 🙋 後再按 ☆），會連同那一句一起存；② 課本以外看到、聽到的新字，按「＋ 新增單語」輸入日文、假名、中文。左邊打勾是加入複習清單，不會進到這裡。</div></div></div>`)}
   <p class="small mute myprivacy">🔒 這些字存在這台裝置；${signed ? '登入同步後也會存到你自己的帳號，其他同學看不到。' : '其他同學看不到。'}</p>`;
   const pb = $('#playAllBtn');
   if(pb) pb.onclick = () => { if(curPlaying){ stopAll(); setPlaying(null); return; }
@@ -1039,7 +1043,7 @@ function viewHome(){
     <a class="btn alt" href="#/review" style="text-decoration:none">📝 複習清單（${revCount()}）</a>
     <span class="small mute">已完成對話 ${doneD}/${totalD}</span>
   </div>
-  <a class="card mxhome myhome" href="#/mine"><div class="mxhome-ic">⭐</div><div><div class="ltitle">我的單語</div><div class="small mute">${myList().length ? `已有 ${myList().length} 個自己加的字・` : ''}在課文 🙋 出處裡按 ☆ 存字（連同那一句），或自己輸入新字；先聽再看、可練習；只存在你的裝置與你的同步帳號。</div></div></a>
+  <a class="card mxhome myhome" href="#/mine"><div class="mxhome-ic">⭐</div><div><div class="ltitle">我的單語</div><div class="small mute">${myList().length ? `已有 ${myList().length} 個自己加的字・` : ''}在單語或例句按 ☆ 就能加進我的單語（連同那一句）；左邊打勾是加入複習清單。也可以自己輸入新字。先聽再看、可練習；只存在你的裝置與你的同步帳號。</div></div></a>
   ${MIX.length?`<a class="card mxhome" href="#/mix"><div class="mxhome-ic">🎧</div><div><div class="ltitle">綜合聽力測驗</div><div class="small mute">自己選課（單選、複選、連選），用這幾課的單語、本文、文型組成新句子，先聽再看；下拉看用到的單語、文型與動詞・形容詞變化。</div></div><span class="mxhome-go">›</span></a>`:''}
   <div class="small" style="margin:-6px 0 12px"><a href="#/p/b/0" style="color:inherit">📚 翻閱整本課本（全部 272 頁・含第13–18課與附錄）›</a></div>
   <div class="grid">${B.lessons.map(l => { const p = lessonProgress(l.n); const q = B.dialogues.filter(d=>d.l===l.n).map(d=>S.quiz[d.id]).filter(x=>x!=null);
@@ -1110,7 +1114,7 @@ function viewTango(n){
   </div>
   ${bmBarHTML(n, true)}
   <div class="tlist timg-${tangoImgSize}" data-blk>
-    <div class="blkbar">${blkBtn(false)}<button class="btn sm ghost" data-act="texall">展開全部例句</button></div>
+    <div class="blkbar">${blkBtn(false)}<button class="btn sm ghost" data-act="texall">展開全部例句</button><span class="small mute tstarhint">☆ 加入我的單語　左邊打勾＝加入複習清單</span></div>
     <h2 class="th2">単語　たんご</h2>
     ${group(words)}
     ${exprs.length?`<h2 class="th2">【いろいろな表現】<span class="kana" style="font-weight:400;margin-left:6px">いろいろな ひょうげん</span></h2>${group(exprs)}`:''}
@@ -1210,6 +1214,7 @@ function tangoExRowHTML(d, i){
     <div class="tnum">${esc(circ[ln.ex]||String(ln.ex||((i%3)+1)))}</div>
     <div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div>
     <div class="sbtns"><button class="ibtn s" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="播放" title="播放">🔊</button><button class="ibtn s" data-act="rep" data-d="${d.id}" data-i="${i}" aria-label="重複三次" title="重複三次">🔁</button><button class="ibtn s" data-act="idk" data-d="${d.id}" data-i="${i}" aria-label="我不會（顯示出處並加入複習）" title="我不會">🙋</button>${bmBtn(d, i)}</div>
+    ${tangoRowStar(d, i) ? `<div class="tacts">${tangoRowStar(d, i)}</div>` : ''}
   </div><div class="srcbox sx" id="src-${key.replace(':','_')}" data-for="${key}"></div>`;
 }
 function tangoExBlockHTML(n, wordNo){
@@ -1239,6 +1244,13 @@ function syncTexRev(card){
   card.classList.toggle('has-exrev', c > 0);
   const b = card.querySelector('.texrevb'); if(b){ b.hidden = !c; b.textContent = '待複習 '+c; b.title = `底下例句有 ${c} 句待複習`; }
   const ch = card.querySelector('.texchev'); if(ch) ch.classList.toggle('rev', c > 0);
+}
+function tangoWordIndex(n, wordNo){ const T = DLG['t'+n]; return T ? T.lines.findIndex(l => l.no === wordNo) : -1; }
+function tangoRowStar(d, i){
+  if(!d) return '';
+  if(d.tangoEx){ const wi = tangoWordIndex(d.l, d.lines[i].w); return wi >= 0 ? myStarHTML('t', d.l, wi, d.id+':'+i, 'row') : ''; }
+  if(d.tango && d.lines[i].kind !== 'expr') return myStarHTML('t', d.l, i, d.id+':'+i, 'row');
+  return '';
 }
 function tangoHasEx(d, ln){
   if(!d || !ln || ln.kind==='expr') return false;
@@ -1292,7 +1304,7 @@ function tangoRowHTML(d, i){
   const imgBox = src ? `<div class="timgbox${imgOpen?' open':''}" id="timg-${key.replace(':','_')}" data-for="${key}"><img src="${src}" alt="" decoding="async" data-act="tangoimg" data-k="${key}"></div>` : '';
   return `<div class="line srow trow twd${S.unf[key]?' unf':''}" data-key="${key}">${ufHTML(key)}
     <div class="tleft"><div class="tnum">${esc(ln.lab||String(i+1))}</div>${imgBtn}</div>
-    <div class="twmain"><div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div>${chev}</div>
+    <div class="twmain"><div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div><div class="tacts">${chev}${tangoRowStar(d, i)}</div></div>
     <div class="sbtns"><button class="ibtn s" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="播放" title="播放">🔊</button><button class="ibtn s" data-act="rep" data-d="${d.id}" data-i="${i}" aria-label="重複三次" title="重複三次">🔁</button><button class="ibtn s" data-act="idk" data-d="${d.id}" data-i="${i}" aria-label="我不會（顯示出處並加入複習）" title="我不會">🙋</button>${bmBtn(d, i)}</div>
   </div><div class="srcbox sx" id="src-${key.replace(':','_')}" data-for="${key}"></div>${imgBox}`;
 }
@@ -2373,7 +2385,7 @@ document.addEventListener('change', e => {
   save();
   document.querySelectorAll(`.line[data-key="${k}"]`).forEach(el => { el.classList.toggle('unf', cb.checked); if(el.classList.contains('exrow')) syncTexRev(el.closest('.tcard')); });
   const sl = document.querySelector('#side a[href="#/review"]'); if(sl) sl.textContent = `📝 複習清單（${revCount()}）`;
-  toast(cb.checked ? '已標記：還不熟悉（在複習清單）' : '已取消標記');
+  toast(cb.checked ? '已加入複習清單（還不熟悉）。要存到「我的單語」請按 ☆' : '已從複習清單取消');
   if(current && current.type==='review' && !cb.checked){ const y = scrollY; viewReview(); window.scrollTo(0, y); }
 });
 document.addEventListener('keydown', e => { if((e.key==='Enter' || e.key===' ') && e.target.matches && e.target.matches('[role="button"][data-act]')){ e.preventDefault(); e.target.click(); } });
@@ -2460,7 +2472,7 @@ async function openSettings(){
     <div><b>重設</b><div class="row" style="margin-top:6px"><button class="btn sm ghost" id="rsReview">清空複習清單</button><button class="btn sm ghost" id="rsAll">清除所有進度</button></div></div>
   </div>
   ${window.NhSync && NhSync.configReady() ? NhSync.panelHTML('settings') : ''}
-  <div class="foot">版本 ${APP_VER}（語速可選 0.7／0.85／1；0.85 是把原本的語音放慢、音高不變）</div>
+  <div class="foot">版本 ${APP_VER}（單語、例句列直接顯示 ☆ 加入我的單語；左邊打勾是加入複習清單）</div>
   <div class="row" style="margin-top:10px"><button class="btn" id="closeS">完成</button></div>`;
   $('#sheet').classList.remove('hidden');
   $('#cacheInfo').innerHTML = await cacheStatus();
