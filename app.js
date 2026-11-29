@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.59';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.60';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -297,6 +297,80 @@ function myFind(info){
   return ids.find(id => MY.items[id].ref === info.ref)
     || ids.find(id => { const it = MY.items[id]; return myStrip(it.kana) === info.kana && myStrip(it.ja || '') === (info.ja || ''); }) || null;
 }
+/* 句中的字是否已在我的單語：用日文＋假名對，或這一句已是該字的出處。 */
+function jwSrcOn(it, key){ const s = it && it.src && key && it.src[key]; return !!(s && s.on !== 0); }
+function jwMineHit(ja, kana, sentKey, items){
+  items = items || (MY && MY.items) || {};
+  ja = myStrip(ja||''); kana = myStrip(kana||'');
+  const ids = Object.keys(items);
+  const byPair = ids.find(id => { const it = items[id], ija = myStrip(it.ja||''), ik = myStrip(it.kana||''); return (ija === ja && (ik === kana || (!ik && !kana))) || (ija === ja && ik === kana); });
+  if(byPair) return byPair;
+  const qJa = (ja && ja !== kana) ? ja : '', qKana = kana || ja;
+  const byFind = ids.find(id => { const it = items[id]; return myStrip(it.kana) === qKana && myStrip(it.ja||'') === qJa; });
+  if(byFind) return byFind;
+  if(!sentKey) return null;
+  const stem = t => { const m = String(t||'').match(/^[一-龯々〆ヵヶ]+/); return m ? m[0] : ''; };
+  const hits = ids.filter(id => {
+    const it = items[id]; if(!jwSrcOn(it, sentKey)) return false;
+    const ija = myStrip(it.ja||''), ik = myStrip(it.kana||'') || ija;
+    if(ija && (ija === ja || ja.startsWith(ija) || ija.startsWith(ja))) return true;
+    if(stem(ija) && stem(ija) === stem(ja)) return true;
+    if(ik && (ik === kana || (kana && (kana.startsWith(ik) || ik.startsWith(kana))))) return true;
+    return false;
+  });
+  if(!hits.length) return null;
+  return hits.find(id => myStrip(items[id].ja||'') === ja || myStrip(items[id].kana||'') === kana) || hits[0];
+}
+function jwPaintMine(){
+  const items = (MY && MY.items) || {};
+  document.querySelectorAll('.jw[data-ja], .jw[data-kana]').forEach(el => {
+    const hidden = !!(el.closest('.masked, .mask'));
+    const key = hidden ? '' : jwSrcKey(el);
+    const id = hidden ? null : jwMineHit(el.dataset.ja, el.dataset.kana, key, items);
+    const tag = el.querySelector('.jwtag');
+    if(!id){
+      el.classList.remove('jw-mine');
+      el.removeAttribute('data-mid');
+      if(tag) tag.remove();
+      return;
+    }
+    el.classList.add('jw-mine');
+    el.dataset.mid = id;
+    if(!tag){
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'jwtag';
+      b.dataset.act = 'jwgo';
+      b.dataset.id = id;
+      b.setAttribute('aria-label', '已在我的單語，點一下查看');
+      b.title = '已在我的單語';
+      b.textContent = '⭐';
+      el.appendChild(b);
+    } else if(tag.dataset.id !== id){
+      tag.dataset.id = id;
+    }
+  });
+}
+let pendingMineHL = '';
+function jwGoMine(id){
+  if(!id || !MY.items[id]){ toast('在我的單語裡找不到這個字'); return; }
+  jwEndPick();
+  pendingMineHL = id;
+  if(location.hash === '#/mine') route();
+  else location.hash = '#/mine';
+}
+function applyMineHL(){
+  const id = pendingMineHL; pendingMineHL = '';
+  if(!id) return;
+  const sel = '.mycard[data-my="'+cssEsc(id)+'"]';
+  let card = document.querySelector(sel); if(!card) return;
+  const d = DLG['my_'+id];
+  if(d){ reveal[d.id+':0'] = 2; rerenderLine(d, 0, {}); card = document.querySelector(sel); }
+  if(!card) return;
+  card.scrollIntoView({block:'center'});
+  card.classList.add('flash');
+  setTimeout(() => card.classList.remove('flash'), 2200);
+}
 function myTime(ts){ return ts ? bmTime(ts) : '日期不明'; }
 let JW_IX = null;
 function jwBuildIx(){
@@ -375,14 +449,24 @@ function jwHost(el){
 function jwOpen(el){
   const ja = el.dataset.ja || '', kana = el.dataset.kana || '';
   if(!ja && !kana) return;
-  const info = jwInfo(ja, kana), key = jwSrcKey(el), exist = myFind(jwQuery(info));
+  const info = jwInfo(ja, kana), key = jwSrcKey(el), exist = myFind(jwQuery(info)) || jwMineHit(ja, kana, key);
   jwClose(); el.classList.add('open');
   const host = jwHost(el); if(!host) return;
   const sent = (key && bmLine(key) && bmLine(key).ln.ja) || '';
+  const rubyOf = (j, k) => (j && j !== k) ? `<ruby>${esc(j)}<rt>${esc(k)}</rt></ruby>` : esc(k||j);
+  if(exist){
+    const it = MY.items[exist] || {};
+    const already = !key || jwSrcOn(it, key) || mySrcKeys(it).includes(key);
+    const w = rubyOf(it.ja || info.ja, it.kana || info.kana || it.ja || info.ja);
+    const zh = it.zh || info.zh || '';
+    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div>${zh?`<div class="jwpop-zh">${esc(zh)}</div>`:''}<div class="small mute">已在我的單語${already && key ? '（這一句也加過了）' : ''}</div><div class="jwpop-b">${(!already && key)?`<button type="button" class="btn sm" data-act="jwssrc">只加這一句為出處</button>`:''}<button type="button" class="btn sm ghost" data-act="jwgo" data-id="${esc(exist)}">查看我的單語</button><button type="button" class="btn sm ghost" data-act="jwscancel">取消</button></div></div>`;
+    host._jw = {info: Object.assign({}, info, {ja: it.ja||info.ja, kana: it.kana||info.kana, zh, ref: it.ref||info.ref||''}), key, id: exist};
+    host.scrollIntoView({block:'nearest'});
+    return;
+  }
   if(info.known){
-    const already = exist && (!key || mySrcKeys(MY.items[exist]).includes(key));
-    const w = (info.ja && info.ja !== info.kana) ? `<ruby>${esc(info.ja)}<rt>${esc(info.kana)}</rt></ruby>` : esc(info.kana||info.ja);
-    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div>${info.zh?`<div class="jwpop-zh">${esc(info.zh)}</div>`:''}${exist?`<div class="small mute">已在我的單語${already && key ? '（這一句也加過了）' : ''}</div>`:''}<div class="jwpop-b">${already?'':`<button type="button" class="btn sm" data-act="jwsadd">⭐ 加入我的單語</button>`}<button type="button" class="btn sm ghost" data-act="jwscancel">取消</button></div></div>`;
+    const w = rubyOf(info.ja, info.kana);
+    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div>${info.zh?`<div class="jwpop-zh">${esc(info.zh)}</div>`:''}<div class="jwpop-b"><button type="button" class="btn sm" data-act="jwsadd">⭐ 加入我的單語</button><button type="button" class="btn sm ghost" data-act="jwscancel">取消</button></div></div>`;
     host._jw = {info, key};
   } else {
     const it = {ja: info.ja===info.kana?'':info.ja, kana: info.kana||info.ja, zh:'', note: sent};
@@ -422,6 +506,7 @@ function jwPaintPick(){
   });
   if(!JW_PICK){
     document.querySelectorAll('.jw[tabindex]').forEach(el => { el.removeAttribute('tabindex'); el.removeAttribute('role'); });
+    jwPaintMine();
     return;
   }
   const row = jwPickHost(JW_PICK);
@@ -435,6 +520,7 @@ function jwPaintPick(){
     const body = row.querySelector('.twbody, .reveal-actions, .rptext') || row;
     body.appendChild(h);
   }
+  jwPaintMine();
 }
 function jwEndPick(){
   JW_PICK = '';
@@ -467,7 +553,8 @@ function myStarHTML(kind, a, b, key, mode){
 function myPaintStars(){ document.querySelectorAll('[data-act="mystar"]').forEach(b => { if(b.dataset.armed) return; const t = document.createElement('span');
   const mode = b.classList.contains('big') ? 'big' : (b.classList.contains('ico') || b.classList.contains('row')) ? 'ico' : false;
   t.innerHTML = myStarHTML(b.dataset.kind, b.dataset.a, b.dataset.b, b.dataset.k, mode); if(t.firstElementChild) b.replaceWith(t.firstElementChild); });
-  const sl = document.querySelector('#side a[href="#/mine"]'); if(sl) sl.textContent = `⭐ 我的單語（${myList().length}）`; }
+  const sl = document.querySelector('#side a[href="#/mine"]'); if(sl) sl.textContent = `⭐ 我的單語（${myList().length}）`;
+  jwPaintMine(); }
 function myClearRev(id){ Object.keys(reveal).forEach(k => { if(k.startsWith('mys_'+id+':')) delete reveal[k]; }); }
 function myStarTap(b){
   const info = myRefInfo(b.dataset.kind, b.dataset.a, b.dataset.b), key = b.dataset.k; if(!info || !key) return;
@@ -1327,7 +1414,7 @@ function viewTango(n){
   ${bmBarHTML(n, true)}
   <div class="tlist timg-${tangoImgSize}" data-blk>
     <div class="blkbar">${blkBtn(false)}<button class="btn sm ghost" data-act="texall">展開全部例句</button></div>
-    <div class="ticoleg small mute" aria-label="圖示說明"><span><b>☆</b> 加入我的單語</span><span><b>＋字</b> 再點例句裡的單字可單獨加入</span><span><b>☐</b> 複習清單</span><span><b>🔊</b> 播放</span><span><b>🔁</b> 重複</span><span><b>🙋</b> 我不會</span><span><b>🏷</b> 時間註記</span></div>
+    <div class="ticoleg small mute" aria-label="圖示說明"><span><b>☆</b> 加入我的單語</span><span><b>＋字</b> 再點例句裡的單字可單獨加入</span><span><b>⭐</b> 已在我的單語（句子旁邊的標籤）</span><span><b>☐</b> 複習清單</span><span><b>🔊</b> 播放</span><span><b>🔁</b> 重複</span><span><b>🙋</b> 我不會</span><span><b>🏷</b> 時間註記</span></div>
     <h2 class="th2">単語　たんご</h2>
     ${group(words)}
     ${exprs.length?`<h2 class="th2">【いろいろな表現】<span class="kana" style="font-weight:400;margin-left:6px">いろいろな ひょうげん</span></h2>${group(exprs)}`:''}
@@ -2082,6 +2169,7 @@ function blockShow(b){
     reveal[k] = on ? 2 : 0; if(!on) closeSrc(k); rerenderLine(DLG[id], +i, {}); });
   [...box.querySelectorAll('.dline')].filter(mine).forEach(el => { const lv = on ? 2 : 0; el.dataset.lv = lv; el.querySelector('.dtext').innerHTML = drillTextHTML(DLG[el.dataset.d], +el.dataset.i, lv); });
   b.outerHTML = blkBtn(on);
+  jwPaintMine();
 }
 // ---- 本文／實用會話：仿課本的對話框排版（一個輪次一行：說話者｜文字）----
 const SPK_COLORS = ['#1b5fa8','#b5251f','#1d6434','#8a4fbf','#b8620b','#0f7c86'];
@@ -2686,7 +2774,7 @@ document.addEventListener('keydown', e => { if(RPS && e.key==='Escape') rpClose(
    顯示後的句子多一個小小的 📋：複製「日文（不含振り仮名）＋假名＋已顯示的中文」。還沒顯示的句子沒有文字，也沒有 📋。 */
 const CPY_SEL = '[data-act="rv"]:not(button):not(.masked),[data-act="vfrv"]:not(.masked),[data-act="vfexrv"]:not(.masked),[data-act="rprv"]:not(.masked),[data-sact="rv"],.dtext,.bmrev';
 const CPY_GUARD = '[data-act="rv"]:not(button),[data-act="vfrv"],[data-act="vfexrv"],[data-act="rprv"],[data-sact="rv"],.lrv';
-function cpyClean(el){ const c = el.cloneNode(true); c.querySelectorAll('rt,rp,.cpyb,.sr,.mask,.swho,.mypos,.stag').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); }
+function cpyClean(el){ const c = el.cloneNode(true); c.querySelectorAll('rt,rp,.cpyb,.sr,.mask,.swho,.mypos,.stag,.jwtag').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); }
 function cpyText(box){
   const out = []; ['.ja', '.kana', '.zh'].forEach(q => { const el = box.querySelector(q); if(el){ const t = cpyClean(el); if(t && !out.includes(t)) out.push(t); } });
   return out.join('\n');
@@ -2724,8 +2812,8 @@ window.addEventListener('click', async e => {
 document.addEventListener('copy', e => {
   const sel = window.getSelection(); if(!sel || sel.isCollapsed || !sel.rangeCount) return;
   const frag = document.createElement('div'); for(let i = 0; i < sel.rangeCount; i++) frag.appendChild(sel.getRangeAt(i).cloneContents());
-  if(!frag.querySelector('rt,rp,.cpyb,.sr,.mask,.vfexh')) return;
-  frag.querySelectorAll('rt,rp,.cpyb,.sr,.mask,.vfexh').forEach(x => x.remove());
+  if(!frag.querySelector('rt,rp,.cpyb,.sr,.mask,.vfexh,.jwtag')) return;
+  frag.querySelectorAll('rt,rp,.cpyb,.sr,.mask,.vfexh,.jwtag').forEach(x => x.remove());
   frag.style.cssText = 'position:fixed;left:-9999px;top:0;white-space:pre-wrap'; document.body.appendChild(frag);
   const t = (frag.innerText || frag.textContent).replace(/\n{2,}/g, '\n').trim(); frag.remove();
   if(e.clipboardData){ e.clipboardData.setData('text/plain', t); e.preventDefault(); }
@@ -2759,7 +2847,8 @@ document.addEventListener('click', e => {
   const act = b.dataset.act;
   if(/^mx/.test(act) && act!=='mx'){ mixAct(act, b, e); return; }
   if(act==='jwpick'){ e.preventDefault(); e.stopPropagation(); jwTogglePick(b.dataset.k); return; }
-  if(act==='jwsadd'||act==='jwscancel'){ e.preventDefault(); e.stopPropagation(); if(act==='jwscancel') jwEndPick(); else { const box = b.closest('.jwbox'); if(box && box._jw){ myAddWord(box._jw.info, box._jw.key); jwEndPick(); } } return; }
+  if(act==='jwsadd'||act==='jwscancel'||act==='jwssrc'){ e.preventDefault(); e.stopPropagation(); if(act==='jwscancel') jwEndPick(); else { const box = b.closest('.jwbox'); if(box && box._jw){ myAddWord(box._jw.info, box._jw.key); jwEndPick(); } } return; }
+  if(act==='jwgo'){ e.preventDefault(); e.stopPropagation(); jwGoMine(b.dataset.id); return; }
   if(/^my(add|edit|cancel|del|tts|export|star|rm|srm|go|delok|delno|sort|filter|mode|next|prev|swap|group|gpr|tag)$/.test(act)){ e.preventDefault(); e.stopPropagation(); myAct(act, b); return; }
   if(/^bm(|upd|del|cancel|rv|go)$/.test(act)){ e.preventDefault(); e.stopPropagation(); bmAct(act, b); return; }
   if(act==='play'){ playLine(DLG[b.dataset.d], +b.dataset.i); }
@@ -2781,7 +2870,7 @@ document.addEventListener('click', e => {
   }
   else if(act==='bshow'){ e.preventDefault(); blockShow(b); }
   else if(act==='srcclose'){ closeSrc(b.dataset.k, b.classList.contains('bot')); }
-  else if(act==='drv'){ const el = b.closest('.dline'); const lv = (+el.dataset.lv + 1) % 3; el.dataset.lv = lv; el.querySelector('.dtext').innerHTML = drillTextHTML(DLG[el.dataset.d], +el.dataset.i, lv); }
+  else if(act==='drv'){ const el = b.closest('.dline'); const lv = (+el.dataset.lv + 1) % 3; el.dataset.lv = lv; el.querySelector('.dtext').innerHTML = drillTextHTML(DLG[el.dataset.d], +el.dataset.i, lv); jwPaintMine(); }
   else if(act==='dall'){ const d = DLG[b.dataset.d]; if(curPlaying && curPlaying.startsWith(d.id+':')){ stopAll(); return; } const idxs = (d.split && d.groups) ? d.groups.flatMap(g=>g.idx) : d.lines.map((_,i)=>i); playSeq(d, idxs); }
   else if(act==='spd'){ S.speed = +b.dataset.sp; save(); syncSpeedUI(); }
   else if(act==='ill'){ openIll(b.dataset.d, +b.dataset.j); }
@@ -3056,6 +3145,8 @@ function route(){
     hideBoot();
     if(pendingHL) setTimeout(applyHL, 60);
     if(pendingBM) setTimeout(applyBM, 80);
+    if(pendingMineHL) setTimeout(applyMineHL, 80);
+    jwPaintMine();
   };
   extrasNeeded().then(go).catch(err => { try{ console.warn(err); toast('部分資料載入失敗，請再試一次'); }catch(e){} go(); });
 }
@@ -3082,6 +3173,7 @@ function refreshView(){
   openSrcKeys.forEach(k => { const [id, i] = k.split(':'); const d = DLG[id]; if(!d || !lineEl(k)) return; openSrc(d, +i); });
   updateChips();
   window.scrollTo(0, y);
+  jwPaintMine();
 }
 window.addEventListener('hashchange', () => { if(sAllOn){ sAllOn = false; stopAll(); } S.listenFirst = true; reveal = {}; route(); syncBookPanel(); });
 /* ---------------- page-view counter (footer) ----------------

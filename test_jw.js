@@ -169,5 +169,41 @@ t('app.js 要先按＋字才選字', () => {
   assert.ok(app.includes("if(!JW_PICK || JW_PICK !== key) return;"));
 });
 
+const hitStart = app.indexOf('function myStrip');
+const hitEnd = app.indexOf('function jwPaintMine');
+if(hitStart < 0 || hitEnd < 0) throw new Error('cannot extract jwMineHit');
+vm.runInNewContext(app.slice(hitStart, hitEnd), global);
+
+t('已加入的字可用日文＋假名對到，句中要顯示標籤相關程式', () => {
+  assert.ok(app.includes('function jwPaintMine'));
+  assert.ok(app.includes('jwtag'));
+  assert.ok(app.includes('jw-mine'));
+  assert.ok(app.includes('只加這一句為出處'));
+  assert.ok(app.includes('data-act="jwgo"') || app.includes("data-act=\"jwgo\"") || app.includes("act==='jwgo'"));
+  assert.ok(app.includes('<b>⭐</b> 已在我的單語'));
+  assert.ok(app.includes('.jwtag'));
+  assert.ok(/cpyClean[\s\S]*jwtag/.test(app) || app.includes('.stag,.jwtag') || app.includes('.jwtag'));
+});
+
+t('jwMineHit：釣り／つり 用日文＋假名對到', () => {
+  const items = { a:{ja:'釣り', kana:'つり', zh:'釣魚', src:{'t11e:59':{t:1,u:1,on:1}}} };
+  assert.strictEqual(jwMineHit('釣り','つり','t11e:59', items), 'a');
+  assert.strictEqual(jwMineHit('釣り','つり','', items), 'a');
+  assert.strictEqual(jwMineHit('祖父','そふ','t11e:59', items), null);
+});
+
+t('jwMineHit：這一句已是出處時，行き／行く 也能對到', () => {
+  const items = { b:{ja:'行き', kana:'いき', zh:'去', src:{'t11e:59':{t:1,u:1,on:1}}} };
+  assert.strictEqual(jwMineHit('行く','いく','t11e:59', items), 'b');
+  assert.strictEqual(jwMineHit('行く','いく','t11e:1', items), null);
+});
+
+t('jwMineHit：出處已關閉（on:0）不對', () => {
+  const items = { c:{ja:'釣り', kana:'つり', src:{'t11e:59':{t:1,u:1,on:0}}} };
+  assert.strictEqual(jwMineHit('釣り','つり','t11e:59', items), 'c'); // still matches by ja+kana
+  const items2 = { c:{ja:'行って', kana:'いって', src:{'t11e:59':{t:1,u:1,on:0}}} };
+  assert.strictEqual(jwMineHit('行く','いく','t11e:59', items2), null);
+});
+
 if(fail){ console.error('\n' + fail + ' failed / ' + n); process.exit(1); }
 console.log('\n' + n + ' passed');
