@@ -3,6 +3,7 @@
 --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei","Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px;line-height:1.55;-webkit-text-size-adjust:100%}
+html.booted,html.booted body{background:var(--bg);color:var(--ink)}
 button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 a{color:inherit}
 .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(8px + var(--safe-t)) 12px 8px;background:linear-gradient(115deg,var(--teal2) 0%,var(--teal) 55%,#00423f 100%);color:#fff;box-shadow:0 2px 8px #0003;border-bottom:2px solid var(--gold)}
