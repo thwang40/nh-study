@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.57';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.58';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -170,7 +170,7 @@ const vfExR = {};   // 造句顯示狀態（0 隱藏／1 日文＋假名／2 加
 function vfExHTML(vid, k){
   const xid = vid.replace(/^vf/, 'vfx'), d = /^vf\d+$/.test(vid) && DLG[xid], ln = d && d.lines[k]; if(!ln || ln.none) return '';
   const key = xid+':'+k, lv = vfExR[key] || 0;
-  const body = lv ? `<span class="ja">${furiHTML(ln.furi)}</span>${S.showKana ? `<span class="kana">${esc(ln.kana)}</span>` : ''}${lv > 1 ? `<span class="zh">${esc(ln.zh)}</span>` : '<span class="small mute vfexh">（再點一下看中文）</span>'}` : maskHTML(ln.ja);
+  const body = lv ? `<span class="ja">${jaHTML(ln)}</span>${S.showKana ? `<span class="kana">${esc(ln.kana)}</span>` : ''}${lv > 1 ? `<span class="zh">${esc(ln.zh)}</span>` : '<span class="small mute vfexh">（再點一下看中文）</span>'}` : maskHTML(ln.ja);
   return `<div class="vfex"><span class="vfext">🗣 造句</span><span class="vfexs${lv?'':' masked'}" data-act="vfexrv" data-k="${key}" role="button" tabindex="0" aria-label="${lv?'切換':'顯示造句'}">${body}</span><button class="ibtn s" data-act="play" data-d="${xid}" data-i="${k}" aria-label="播放造句" title="播放造句">🔊</button></div>`;
 }
 const VF_GL = {I:'I 類（五段）', II:'II 類（一段）', III:'III 類（不規則）'};
@@ -291,6 +291,100 @@ function myFind(info){
     || ids.find(id => { const it = MY.items[id]; return myStrip(it.kana) === info.kana && myStrip(it.ja || '') === (info.ja || ''); }) || null;
 }
 function myTime(ts){ return ts ? bmTime(ts) : '日期不明'; }
+let JW_IX = null;
+function jwBuildIx(){
+  const ix = {ja: Object.create(null), kana: Object.create(null)};
+  const add = (ja, kana, zh, ref, l) => {
+    ja = myStrip(ja||''); kana = myStrip(kana||'') || ja; if(!ja && !kana) return;
+    const e = {ja, kana, zh: zh||'', ref: ref||'', l};
+    if(ja) (ix.ja[ja] = ix.ja[ja] || []).push(e);
+    if(kana && kana !== ja) (ix.kana[kana] = ix.kana[kana] || []).push(e);
+    else if(kana) (ix.kana[kana] = ix.kana[kana] || []).push(e);
+  };
+  Object.keys(B.vocab||{}).forEach(w => { const v = B.vocab[w]; add(w, v.r||w, v.zh||'', 'v:'+w, v.l); });
+  Object.keys(B.tango||{}).forEach(n => { (B.tango[n].lines||[]).forEach((ln, i) => {
+    if(ln.kind==='expr') return;
+    add(ln.ja, ln.kana, ln.zh||'', `t:${n}:${i}`, +n);
+  }); });
+  JW_IX = ix;
+}
+function jwLookup(ja, kana){
+  if(!JW_IX) jwBuildIx();
+  ja = myStrip(ja||''); kana = myStrip(kana||'');
+  let hits = (ja && JW_IX.ja[ja]) || [];
+  if(kana){ const both = hits.filter(e => e.kana === kana); if(both.length) hits = both; }
+  if(hits.length) return hits.find(e => e.zh) || hits[0];
+  if(kana && JW_IX.kana[kana] && JW_IX.kana[kana].length === 1) return JW_IX.kana[kana][0];
+  return null;
+}
+function jwInfo(ja, kana){
+  const hit = jwLookup(ja, kana);
+  if(hit) return {ja: hit.ja || ja, kana: hit.kana || kana || ja, zh: hit.zh||'', ref: hit.ref, l: hit.l, known: true};
+  return {ja: ja || '', kana: kana || ja || '', zh: '', ref: '', known: false};
+}
+function jwQuery(info){ return {ref: info.ref||'', ja: (info.ja && info.ja !== info.kana) ? info.ja : '', kana: info.kana || info.ja}; }
+function myAddWord(info, key){
+  if(!info || !(info.kana || info.ja)) return null;
+  const q = jwQuery(info), now = Date.now();
+  let id = myFind(q);
+  if(!id){
+    id = MineCore.newId();
+    const it = {ja: q.ja, kana: q.kana, zh: info.zh||'', t: now, u: now};
+    if(info.ref) it.ref = info.ref;
+    if(info.note) it.note = info.note;
+    if(key) it.src = {[key]: {t: now, u: now, on: 1}};
+    MY.items[id] = it; delete MY.tomb[id];
+    toast('⭐ 已加入「我的單語」' + (key ? '（連同這一句）' : ''));
+  } else {
+    const it = MY.items[id], live = mySrcKeys(it); it.src = it.src || {};
+    if(key && !live.includes(key)){ it.src[key] = {t: now, u: now, on: 1}; it.u = Math.max(now, (it.u||0)+1); toast(`⭐ 已加入這一句・「${it.ja||it.kana}」共 ${live.length+1} 句`); }
+    else toast(`「${it.ja||it.kana}」已經在我的單語裡了`);
+    myClearRev(id);
+  }
+  mySave(); myRegister(); myPaintStars(); if(current && current.type === 'mine') myRerender();
+  return id;
+}
+function jwSrcKey(el){
+  const rp = el.closest && el.closest('.rprow');
+  if(rp && window.RPS && RPS.d){ const b = rp.querySelector('[data-act="rpplay"]'); if(b && b.dataset.i != null) return RPS.d.id+':'+b.dataset.i; }
+  const row = el.closest && el.closest('[data-key]');
+  if(row && row.dataset.key && row.dataset.key.indexOf(':') >= 0 && !/^rp/.test(row.dataset.key)) return row.dataset.key;
+  const k = el.closest && el.closest('[data-k]');
+  if(k && k.dataset.k && k.dataset.k.indexOf(':') >= 0 && !/^rp/.test(k.dataset.k)) return k.dataset.k;
+  return '';
+}
+function jwClose(){ document.querySelectorAll('.jwbox').forEach(x => x.remove()); document.querySelectorAll('.jw.open').forEach(x => x.classList.remove('open')); }
+function jwHost(el){
+  const line = el.closest('.line, .dline, .rprow, .sres, .vfexs, .vfrow, .mxs');
+  if(!line) return null;
+  const after = (line.nextElementSibling && line.nextElementSibling.classList.contains('srcbox')) ? line.nextElementSibling : line;
+  if(after.nextElementSibling && after.nextElementSibling.classList.contains('jwbox')) return after.nextElementSibling;
+  const box = document.createElement('div'); box.className = 'jwbox'; box.setAttribute('role','dialog'); box.setAttribute('aria-label','加入我的單語');
+  after.insertAdjacentElement('afterend', box);
+  return box;
+}
+function jwOpen(el){
+  const ja = el.dataset.ja || '', kana = el.dataset.kana || '';
+  if(!ja && !kana) return;
+  const info = jwInfo(ja, kana), key = jwSrcKey(el), exist = myFind(jwQuery(info));
+  jwClose(); el.classList.add('open');
+  const host = jwHost(el); if(!host) return;
+  const sent = (key && bmLine(key) && bmLine(key).ln.ja) || '';
+  if(info.known){
+    const already = exist && (!key || mySrcKeys(MY.items[exist]).includes(key));
+    const w = (info.ja && info.ja !== info.kana) ? `<ruby>${esc(info.ja)}<rt>${esc(info.kana)}</rt></ruby>` : esc(info.kana||info.ja);
+    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div>${info.zh?`<div class="jwpop-zh">${esc(info.zh)}</div>`:''}${exist?`<div class="small mute">已在我的單語${already && key ? '（這一句也加過了）' : ''}</div>`:''}<div class="jwpop-b">${already?'':`<button type="button" class="btn sm" data-act="jwsadd">⭐ 加入我的單語</button>`}<button type="button" class="btn sm ghost" data-act="jwscancel">取消</button></div></div>`;
+    host._jw = {info, key};
+  } else {
+    const it = {ja: info.ja===info.kana?'':info.ja, kana: info.kana||info.ja, zh:'', note: sent};
+    const w = it.ja ? `<ruby>${esc(it.ja)}<rt>${esc(it.kana)}</rt></ruby>` : esc(it.kana);
+    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div><div class="small mute">課本單字表裡沒有這個字，請補中文後儲存。這一句會一併記成出處。</div>${myFormHTML(it)}</div>`;
+    const f = host.querySelector('form.myform'); if(f){ if(key) f.dataset.src = key; const h = f.querySelector('.myf-h'); if(h) h.textContent = '⭐ 加入我的單語'; const zh = f.querySelector('input[name="zh"]'); if(zh) setTimeout(() => zh.focus({preventScroll:true}), 30); }
+    host._jw = {info, key};
+  }
+  host.scrollIntoView({block:'nearest'});
+}
+
 function mySrcLabel(key){ const x = bmLine(key); return x ? `第${x.d.l}課 ${bmLabel(key)}` : key; }
 function myLessons(it){ const s = new Set(); mySrcKeys(it).forEach(k => { const x = bmLine(k); if(x) s.add(x.d.l); });
   const m = String(it.ref||'').match(/^t:(\d+):/); if(m) s.add(+m[1]); const v = /^v:/.test(it.ref||'') && B.vocab[it.ref.slice(2)]; if(v && typeof v.l === 'number') s.add(v.l); return [...s]; }
@@ -365,7 +459,7 @@ function myHL(ja, it){
 }
 function mySrcRowHTML(d, k){
   const ln = d.lines[k], key = d.id+':'+k, lv = (reveal[key]||0), it = MY.items[d.myId] || {};
-  const ja = ln.furi ? furiHTML(ln.furi) : myHL(ln.ja, it);
+  const ja = jaHTML(ln);
   const body = lv>=1 ? `<div class="ja">${ja}</div>${S.showKana&&ln.kana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja);
   return `<div class="line srow trow mysrow" data-key="${key}">
     <div class="tnum">${k+1}</div>
@@ -464,7 +558,7 @@ function bmBtn(d, i){
 function bmRevHTML(key){
   const x = bmLine(key); if(!x || !bmRev[key]) return '';
   const {ln} = x, ja = ln.ja || '', kana = ln.kana || '';
-  return `<div class="bmrev"><div class="ja">${esc(ja)}</div>${kana && kana !== ja ? `<div class="kana">${esc(kana)}</div>` : ''}${ln.zh ? `<div class="zh">${esc(ln.zh)}</div>` : ''}</div>`;
+  return `<div class="bmrev"><div class="ja">${jaHTML(ln)}</div>${kana && kana !== ja ? `<div class="kana">${esc(kana)}</div>` : ''}${ln.zh ? `<div class="zh">${esc(ln.zh)}</div>` : ''}</div>`;
 }
 function bmBarHTML(n, compact){
   if(!LESSON[n]) return '';
@@ -595,12 +689,20 @@ function myCheck(v, id){
   return '';
 }
 function mySubmit(f){
-  const id0 = f.dataset.id || '', v = myFormVals(f), err = myCheck(v, id0);
-  const eb = f.querySelector('.myf-err'); if(err){ eb.textContent = err; eb.hidden = false; return; }
+  const id0 = f.dataset.id || '', v = myFormVals(f), err = myCheck(v, id0), srcKey = f.dataset.src || '';
+  const eb = f.querySelector('.myf-err');
+  if(err){
+    if(srcKey && err.indexOf('已經有這個字') >= 0){
+      const dup = Object.keys(MY.items).find(k => k !== id0 && MY.items[k].kana === v.kana && (MY.items[k].ja||'') === v.ja);
+      if(dup){ myAddWord({ja: v.ja, kana: v.kana, zh: MY.items[dup].zh, ref: MY.items[dup].ref||''}, srcKey); jwClose(); return; }
+    }
+    if(eb){ eb.textContent = err; eb.hidden = false; } return;
+  }
   const now = Date.now(), id = id0 || MineCore.newId(), old = MY.items[id] || {};
   const it = {ja: v.ja, kana: v.kana, zh: v.zh, t: old.t || now, u: now};
   if(v.note) it.note = v.note; if(v.pos) it.pos = v.pos;
   ['ref', 'src', 'tg'].forEach(k => { if(old[k] != null) it[k] = old[k]; });
+  if(srcKey){ it.src = it.src || {}; if(!it.src[srcKey] || it.src[srcKey].on === 0) it.src[srcKey] = {t: (it.src[srcKey]&&it.src[srcKey].t) || now, u: now, on: 1}; }
   const pick = dim => [...f.querySelectorAll(`.mytagrow[data-dim="${dim}"] .mytag.on`)].map(b => b.dataset.v);
   const selC = pick('cat'), selU = pick('use');
   const autoG = myTags(Object.assign({}, it, {tg: null}));
@@ -608,7 +710,9 @@ function mySubmit(f){
   if(old.tg || !same(selC, autoG.cat) || !same(selU, autoG.use)) it.tg = {c: selC.join(','), u: selU.join(','), t: now};
   MY.items[id] = it; delete MY.tomb[id];
   myFormFor = null; mySave(); myRegister();
-  toast(id0 ? '已更新' : '已加入「我的單語」'); myRerender();
+  toast(id0 ? '已更新' : '已加入「我的單語」' + (srcKey ? '（連同這一句）' : ''));
+  if(f.closest('.jwbox')){ jwClose(); myPaintStars(); return; }
+  myRerender();
 }
 function myDelete(id){
   if(!MY.items[id]) return;
@@ -698,10 +802,10 @@ function viewMine(){
     ${all.length ? `<button type="button" class="btn sm ghost" data-act="myexport" title="下載成 JSON 檔（也會複製到剪貼簿）">⤓ 匯出</button>` : ''}
   </div></div>
   ${myFormFor === '' ? `<div class="card myformcard">${myFormHTML(null)}</div>` : ''}
-  ${all.length ? `<p class="small mute mylead">共 ${all.length} 個字${nsent ? `・${nsent} 句出處句子` : ''}。先聽，再點灰條：第 1 次顯示日文＋假名、第 2 次加中文。在單語、例句列上按 ☆，或在本文、實用會話的 🙋 出處裡按 ☆，就能把字連同那一句加進來；同一個字可以從很多句子加入。左邊打勾是加入複習清單，不是我的單語。${pend ? `有 ${pend} 個字還沒配自然語音或例句（先用裝置內建語音）。` : ''}</p>
+  ${all.length ? `<p class="small mute mylead">共 ${all.length} 個字${nsent ? `・${nsent} 句出處句子` : ''}。先聽，再點灰條：第 1 次顯示日文＋假名、第 2 次加中文。在單語、例句列上按 ☆，或在本文、實用會話的 🙋 出處裡按 ☆，就能把字連同那一句加進來；同一個字可以從很多句子加入。例句、本文、會話、文型裡顯示出來的句子，點其中一個單字（例如「歴史（れきし）」），就可以只把那個字加進來。左邊打勾是加入複習清單，不是我的單語。${pend ? `有 ${pend} 個字還沒配自然語音或例句（先用裝置內建語音）。` : ''}</p>
   ${tools}
   ${!L.length ? `<div class="card small mute">這個篩選裡沒有字。</div>` : prac ? myPgBar(LP) + myPracticeHTML(LP) : MYV.group !== 'none' ? myGroupsHTML(L, MYV.group) : `<div class="tlist timg-sm mylist" data-blk><div class="blkbar">${blkBtn(false)}</div>${L.map(myCardHTML).join('')}</div>`}`
-  : (myFormFor === '' ? '' : `<div class="card myempty"><div class="myempty-ic">⭐</div><div><b>還沒有自己的單語</b><div class="small mute">兩種加法：① 在單語或例句按 ☆（也可以在本文、實用會話按 🙋 後再按 ☆），會連同那一句一起存；② 課本以外看到、聽到的新字，按「＋ 新增單語」輸入日文、假名、中文。左邊打勾是加入複習清單，不會進到這裡。</div></div></div>`)}
+  : (myFormFor === '' ? '' : `<div class="card myempty"><div class="myempty-ic">⭐</div><div><b>還沒有自己的單語</b><div class="small mute">三種加法：① 在單語或例句按 ☆（也可以在本文、實用會話按 🙋 後再按 ☆），會連同那一句一起存；② 例句、本文、會話、文型裡顯示出來的句子，點其中一個單字（例如「歴史（れきし）」），就可以只把那個字加進來；③ 課本以外看到、聽到的新字，按「＋ 新增單語」輸入日文、假名、中文。左邊打勾是加入複習清單，不會進到這裡。</div></div></div>`)}
   <p class="small mute myprivacy">🔒 這些字存在這台裝置；${signed ? '登入同步後也會存到你自己的帳號，其他同學看不到。' : '其他同學看不到。'}</p>`;
   const pb = $('#playAllBtn');
   if(pb) pb.onclick = () => { if(curPlaying){ stopAll(); setPlaying(null); return; }
@@ -716,7 +820,7 @@ document.addEventListener('submit', e => { const f = e.target.closest && e.targe
 function myAct(act, b){
   if(act==='myadd'){ myFormFor = ''; myRerender(); const f = document.querySelector('form.myform'); if(f){ f.scrollIntoView({block:'nearest'}); const i = f.querySelector('input[name="ja"]'); if(i) i.focus({preventScroll:true}); } }
   else if(act==='myedit'){ myFormFor = (myFormFor === b.dataset.id) ? null : b.dataset.id; myRerender(); }
-  else if(act==='mycancel'){ myFormFor = null; myRerender(); }
+  else if(act==='mycancel'){ if(b.closest && b.closest('.jwbox')){ jwClose(); return; } myFormFor = null; myRerender(); }
   else if(act==='mydel' || act==='myrm') myArm(b, b.dataset.id, b.classList.contains('ibtn') ? '再按一次' : '確定刪除？再按一次');
   else if(act==='mydelok'){ document.querySelectorAll('.myask').forEach(x => x.remove()); myDelete(b.dataset.id); }
   else if(act==='mydelno'){ document.querySelectorAll('.myask').forEach(x => x.remove()); }
@@ -954,7 +1058,7 @@ function drillLineHTML(d, i){
 function drillTextHTML(d, i, lv){
   const ln = d.lines[i];
   if(lv<1) return `<button class="hiddenText" data-act="drv">👂 先聽聽看… 點這裡顯示日文</button>`;
-  let h = `<div class="small mute">p.${ln.pg} ${esc(ln.tag||'')}</div><div class="ja">${esc(ln.ja)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}`;
+  let h = `<div class="small mute">p.${ln.pg} ${esc(ln.tag||'')}</div><div class="ja">${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}`;
   if(lv<2) return h + `<button class="btn sm ghost" data-act="drv">顯示中文</button>`;
   h += `<div class="zh">${esc(ln.zh)}</div>`;
   if(ln.x && ln.x.length) h += `<div class="small mute">補充單字：${ln.x.map(e=>esc(e.w+'（'+e.r+'）＝'+e.zh)).join('、')}</div>`;
@@ -1158,7 +1262,7 @@ function viewTango(n){
   ${bmBarHTML(n, true)}
   <div class="tlist timg-${tangoImgSize}" data-blk>
     <div class="blkbar">${blkBtn(false)}<button class="btn sm ghost" data-act="texall">展開全部例句</button></div>
-    <div class="ticoleg small mute" aria-label="圖示說明"><span><b>☆</b> 加入我的單語</span><span><b>☐</b> 複習清單</span><span><b>🔊</b> 播放</span><span><b>🔁</b> 重複</span><span><b>🙋</b> 我不會</span><span><b>🏷</b> 時間註記</span></div>
+    <div class="ticoleg small mute" aria-label="圖示說明"><span><b>☆</b> 加入我的單語</span><span>例句裡點單字可單獨加入</span><span><b>☐</b> 複習清單</span><span><b>🔊</b> 播放</span><span><b>🔁</b> 重複</span><span><b>🙋</b> 我不會</span><span><b>🏷</b> 時間註記</span></div>
     <h2 class="th2">単語　たんご</h2>
     ${group(words)}
     ${exprs.length?`<h2 class="th2">【いろいろな表現】<span class="kana" style="font-weight:400;margin-left:6px">いろいろな ひょうげん</span></h2>${group(exprs)}`:''}
@@ -1248,10 +1352,55 @@ function furiHTML(src){
   }
   return out + esc(src.slice(last));
 }
+/* v3.58 在已顯示的句子裡點單字，可單獨加入我的單語（連同這一句出處）。
+   優先用振り仮名分段；沒有振り仮名時用漢字＋送り假名、片假名，助詞跳過。只在句子顯示後才有這些可點的字。 */
+const JW_SKIP = new Set('は が を に で と も の へ や か ね よ な わ さ ぞ ぜ ば て た だ ん です ます でした ました ません ですか ますか から まで より ほど だけ しか など ので のに ても ては たら たり なら つつ ながら って'.split(' '));
+const JW_PUNCT = /[。、．，！？!?…・「」『』（）()\[\]［］\s,.\u3000]/g;
+function jwSkip(s){ const t = String(s||'').replace(JW_PUNCT,''); return !t || JW_SKIP.has(t); }
+function jwWrap(ja, kana, inner){
+  if(!ja || jwSkip(ja)) return inner;
+  return `<span class="jw" data-ja="${esc(ja)}" data-kana="${esc(kana||'')}" role="button" tabindex="0" title="點一下可加入我的單語">${inner}</span>`;
+}
+function plainTapHTML(text){
+  if(!text) return '';
+  const re = /[ァ-ヴー]+|[一-龯々〆ヵヶ]+[ぁ-ゖー]*|[ぁ-ゖ]+|[\s\S]/g;
+  let out = '', m;
+  while((m = re.exec(text))){
+    const tok = m[0];
+    if(/[ァ-ヴー一-龯々〆ヵヶぁ-ゖ]/.test(tok) && !jwSkip(tok)) out += jwWrap(tok, /[ァ-ヴーぁ-ゖ]/.test(tok[0]) ? tok : '', esc(tok));
+    else out += esc(tok);
+  }
+  return out;
+}
+function furiTapHTML(src){
+  if(!src) return '';
+  const re = /【([^】]*)】|([0-9０-９]*[一-龯々〆ヵヶ]+[0-9０-９]*)《([^》]*)》/g;
+  let out = '', last = 0, m;
+  while((m = re.exec(src))){
+    out += plainTapHTML(src.slice(last, m.index));
+    if(m[1] != null){
+      const inner = furiTapHTML(m[1]);
+      if(inner.indexOf('class="jw"') >= 0) out += `<span class="tw">${inner}</span>`;
+      else {
+        const ja = m[1].replace(/《[^》]*》/g,'').replace(/【|】/g,'');
+        out += jwWrap(ja, ja, `<span class="tw">${inner}</span>`);
+      }
+    } else out += jwWrap(m[2], m[3], `<ruby>${esc(m[2])}<rt>${esc(m[3])}</rt></ruby>`);
+    last = m.index + m[0].length;
+  }
+  return out + plainTapHTML(src.slice(last));
+}
+function jaHTML(ln){
+  if(!ln) return '';
+  if(ln.furi) return furiTapHTML(ln.furi);
+  const ja = ln.ja || '', kana = ln.kana || '';
+  if(ja && kana && window.MineCore && MineCore.furiOf){ const fu = MineCore.furiOf(ja, kana); if(fu && fu !== ja) return furiTapHTML(fu); }
+  return plainTapHTML(ja);
+}
 function tangoExRowHTML(d, i){
   const ln = d.lines[i], key = d.id+':'+i;
   const lv = (reveal[key]||0);
-  const ja = ln.furi ? furiHTML(ln.furi) : esc(ln.ja);
+  const ja = jaHTML(ln);
   const circ = ['','①','②','③'];
   const body = lv>=1 ? `<div class="ja">${ja}</div>${S.showKana&&ln.kana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja);
   return `<div class="line srow trow exrow${S.unf[key]?' unf':''}" data-key="${key}">${ufHTML(key)}
@@ -1450,7 +1599,7 @@ function drillRowHTML(d, i, P){
   const ln = d.lines[i], key = d.id+':'+i, r = (P || drillParse(d))[i];
   const lv = (reveal[key]||0);
   const who = r.who ? `<span class="swho" style="color:${r.color}">${esc(r.who)}：</span>` : '';
-  const body = lv>=1 ? `<div class="ja">${who}${esc(ln.ja)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}${r.note?`<div class="snote">${esc(r.note)}</div>`:''}`
+  const body = lv>=1 ? `<div class="ja">${who}${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}${r.note?`<div class="snote">${esc(r.note)}</div>`:''}`
                      : (r.who ? `<span class="swho inl" style="color:${r.color}">${esc(r.who)}：</span>` : '') + maskHTML(ln.ja);
   const pre = (r.pg ? `<div class="spg">p.${r.pg}</div>` : '') + (r.head ? `<div class="shead">${esc(r.head)}</div>` : '');
   return pre + `<div class="line srow drow k-${r.kind}${r.left?' first':''}${S.unf[key]?' unf':''}" data-key="${key}">${ufHTML(key)}<div class="snum">${esc(r.left)}</div>
@@ -1698,7 +1847,7 @@ function lineHTML(d, i, opts={}){
   return `<div class="line${S.unf[key]?' unf':''}" data-key="${key}">
     <div class="lhead">${ufHTML(key, ln.scene)}<span class="spk ${ln.cls||ln.s}">${esc(sp.name)}</span><span class="small mute">${d.drill&&!opts.showId?`p.${ln.pg}${lineNo(d,i).pre?' '+esc(lineNo(d,i).pre):''}・`:''}${opts.showId?`${d.mine?'⭐ 我的單語':d.mix?'🎧 綜合聽力':d.drill?`${d.l?'文型'+d.drill:'入門'} p.${ln.pg}`:d.situ?`場合使用（課外）第${d.l}課${d.src.label}`:d.src?`第${d.l}課${d.src.label} p.${d.src.page}`:d.id}・`:''}${esc(lineNo(d,i).lab)}</span>
       <div class="lbtns"><button class="ibtn" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="播放這句">🔊</button><button class="ibtn" data-act="rep" data-d="${d.id}" data-i="${i}" aria-label="重複三次">🔁</button></div></div>
-    ${S.listenFirst&&lv>=1?`<div class="lrv" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv===1?'顯示中文':'隱藏'}">`:''}${lv>=1?`<div class="ja">${ln.furi?furiHTML(ln.furi):esc(ln.ja)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}`:`<button class="hiddenText" data-act="rv" data-k="${key}">👂 先聽聽看… 點這裡顯示日文</button>`}
+    ${S.listenFirst&&lv>=1?`<div class="lrv" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv===1?'顯示中文':'隱藏'}">`:''}${lv>=1?`<div class="ja">${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}`:`<button class="hiddenText" data-act="rv" data-k="${key}">👂 先聽聽看… 點這裡顯示日文</button>`}
     ${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}${S.listenFirst&&lv>=1?'</div>':''}
     <div class="reveal-actions">
       ${lv===1?`<button class="btn sm ghost" data-act="rv" data-k="${key}">顯示中文</button>`:lv===2&&S.listenFirst?`<button class="btn sm ghost" data-act="rv" data-k="${key}">隱藏</button>`:''}
@@ -1743,7 +1892,7 @@ function rowHTML(d, i){
   const ln = d.lines[i], key = d.id+':'+i, sp = d.sp[ln.s];
   const lv = (reveal[key]||0), narr = isNarr(d) && !ln.scene;
   const name = ln.scene ? '' : narr ? '' : `<div class="sname" style="color:${spkColor(d, ln.s)}">${esc(sp.name)}<span class="colon">：</span></div>`;
-  const body = (ln.scene ? '<span class="stag">場景</span>' : '') + (lv>=1 ? `<div class="ja">${esc(ln.ja)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja));
+  const body = (ln.scene ? '<span class="stag">場景</span>' : '') + (lv>=1 ? `<div class="ja">${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja));
   return `<div class="line srow${ln.scene?' sscene':''}${narr?' snarr':''}${S.unf[key]?' unf':''}" data-key="${key}">${ufHTML(key, ln.scene)}${name}
     <div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div>
     <div class="sbtns"><button class="ibtn s" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="播放" title="播放">🔊</button>${ln.scene?'':`<button class="ibtn s" data-act="rep" data-d="${d.id}" data-i="${i}" aria-label="重複三次" title="重複三次">🔁</button>`}<button class="ibtn s" data-act="idk" data-d="${d.id}" data-i="${i}" aria-label="我不會（顯示出處並加入複習）" title="我不會">🙋</button>${bmBtn(d, i)}</div>
@@ -2208,7 +2357,7 @@ function rpIll(){ const s = RPS, d = s.d; if(d.situ) return ''; const L = illLis
 function rpRowHTML(i){ const s = RPS, d = s.d, ln = d.lines[i], k = 'rp'+i;
   if(ln.scene) return `<div class="rprow rpscene"><span class="stag">場景</span>${esc(ln.ja)}<span class="zh">${esc(ln.zh)}</span></div>`;
   const mine = rpMine(ln), lv = mine ? 2 : (s.rv[k]||0);
-  const body = lv>=1 ? `<div class="ja">${esc(ln.ja)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja);
+  const body = lv>=1 ? `<div class="ja">${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja);
   return `<div class="rprow${mine?' me':''}"><div class="rpwho" style="color:${spkColor(d, ln.s)}">${esc(rpName(d, ln.s))}${mine?'<span class="rpyou">你</span>':''}</div>
     <div class="rptext${lv?'':' masked'}"${mine?'':` data-act="rprv" data-k="${k}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}"`}>${body}</div>
     ${mine?'':`<button class="ibtn s" data-act="rpplay" data-i="${i}" aria-label="再聽一次" title="再聽一次">🔊</button>`}</div>`; }
@@ -2377,11 +2526,24 @@ document.addEventListener('copy', e => {
 new MutationObserver(ms => { if(ms.some(m => m.addedNodes.length)) cpyDecorate(); }).observe(document.body, {childList: true, subtree: true});
 document.addEventListener('DOMContentLoaded', () => cpyDecorate());
 
+/* 點句子裡的單字：只有單純輕點才打開小卡片；選字、拖曳、長按不會開（也不會把句子收合或播放）。 */
+window.addEventListener('click', e => {
+  if(e.target.closest && e.target.closest('.jwbox, .cpyb, form.myform, a, input, label, select, textarea, button:not(.jw)')) return;
+  const jw = e.target.closest && e.target.closest('.jw');
+  if(!jw) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  jwOpen(jw);
+}, true);
+document.addEventListener('keydown', e => {
+  if((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('jw')){ e.preventDefault(); e.stopPropagation(); jwOpen(e.target); }
+});
+
 /* ---------------- global clicks ---------------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const act = b.dataset.act;
   if(/^mx/.test(act) && act!=='mx'){ mixAct(act, b, e); return; }
+  if(act==='jwsadd'||act==='jwscancel'){ e.preventDefault(); e.stopPropagation(); if(act==='jwscancel') jwClose(); else { const box = b.closest('.jwbox'); if(box && box._jw){ myAddWord(box._jw.info, box._jw.key); jwClose(); } } return; }
   if(/^my(add|edit|cancel|del|tts|export|star|rm|srm|go|delok|delno|sort|filter|mode|next|prev|swap|group|gpr|tag)$/.test(act)){ e.preventDefault(); e.stopPropagation(); myAct(act, b); return; }
   if(/^bm(|upd|del|cancel|rv|go)$/.test(act)){ e.preventDefault(); e.stopPropagation(); bmAct(act, b); return; }
   if(act==='play'){ playLine(DLG[b.dataset.d], +b.dataset.i); }
@@ -2391,7 +2553,7 @@ document.addEventListener('click', e => {
   else if(act==='vfshow'){ const j = b.dataset.j; vfSetAll(j, !DLG[j].lines.every((_, k) => vfReveal[j+':'+k])); }
   else if(act==='vfall'){ const j = b.dataset.j, d = DLG[j]; if(curPlaying && curPlaying.startsWith(j+':')){ stopAll(); setPlaying(null); } else playSeq(d, vfOrder(d), 600); }
   else if(act==='rep'){ playSeq(DLG[b.dataset.d], [+b.dataset.i], 900, 3); toast('重複 3 次'); }
-  else if(act==='rv'){ if(e.target.closest('.bmbtn,.bmask,.texbmb')) return; const k = b.dataset.k; reveal[k] = ((reveal[k]||0)+1) % 3; const [id,i] = k.split(':'); rerenderLine(DLG[id], +i, current&&current.type==='review'?{review:true,showId:true}:{}); }
+  else if(act==='rv'){ if(e.target.closest('.bmbtn,.bmask,.texbmb,.jw,.jwbox,.cpyb')) return; const k = b.dataset.k; reveal[k] = ((reveal[k]||0)+1) % 3; const [id,i] = k.split(':'); rerenderLine(DLG[id], +i, current&&current.type==='review'?{review:true,showId:true}:{}); }
   else if(act==='idk'){
     const d = DLG[b.dataset.d], i = +b.dataset.i, k = d.id+':'+i;
     const sb = document.getElementById('src-'+k.replace(':','_'));
@@ -2668,7 +2830,7 @@ function renderRoute(){
 }
 let _routeN = 0;
 function route(){
-  stopAll(); closeSheet();
+  stopAll(); closeSheet(); jwClose();
   if(!location.hash.startsWith('#/p/')) pv = null;
   const n = ++_routeN;
   const go = () => {
