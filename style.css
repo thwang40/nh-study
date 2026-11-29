@@ -1167,10 +1167,16 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
   .tlist.timg-lg .srow.trow.twd .twbody{grid-column:2;grid-row:1;width:100%;max-width:100%}
 }
 
-/* v3.58 句子裡點單字：小卡片（不是全螢幕）加入我的單語 */
-.jw{cursor:pointer;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone;border-bottom:1px dotted #c9a13b;color:inherit;white-space:nowrap}
-.jw:hover,.jw:focus{background:#fff7e3;outline:none}
-.jw.open{background:#fff4d0}
+/* v3.59 選字：預設看起來像一般文字；按「＋字」後才加底線，可點。小卡片不是全螢幕。 */
+.jw{border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone;color:inherit;white-space:nowrap}
+.jw-pick .jw{cursor:pointer;border-bottom:1px dotted #c9a13b}
+.jw-pick .jw:hover,.jw-pick .jw:focus{background:#fff7e3;outline:none}
+.jw-pick .jw.open,.jw.open{background:#fff4d0}
+.jwhint{flex:1 1 100%;margin:2px 0 0;font-size:12px;line-height:1.45;color:var(--mute)}
+.ibtn.s.jwpick{font-size:11px;font-weight:700;letter-spacing:0;padding:0 5px;min-width:auto;color:#4d5e38;background:#f3f6ee;border:1px solid #c5d0b0;border-radius:8px}
+.ibtn.s.jwpick.on{color:#fff;background:#4d5e38;border-color:#4d5e38}
+.bmrev-acts{display:flex;justify-content:flex-end;margin-top:4px}
+.vfex .jwhint,.rprow .jwhint{margin-top:4px}
 .jwbox{margin:6px 8px 10px 12px;padding:10px 12px;border:1px solid #e6c77a;border-radius:12px;background:#fffdf6;box-shadow:0 2px 8px #00000014;max-width:min(440px,calc(100% - 16px));box-sizing:border-box}
 .jwpop-w{font-size:20px;font-weight:700;line-height:1.5;font-family:"Hiragino Sans","Noto Sans JP",sans-serif;color:var(--ink)}
 .jwpop-w ruby rt{font-size:10px;font-weight:400;color:var(--mute)}
