@@ -489,6 +489,17 @@
     start
   };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  function bootSync(){
+    try {
+      if (sessionStorage.getItem('nhSync.oauthReturn') || sessionStorage.getItem('nhSync.authPending')) {
+        start();
+        return;
+      }
+    } catch (e) {}
+    const run = function(){ start(); };
+    if (window.requestIdleCallback) requestIdleCallback(run, {timeout: 2000});
+    else setTimeout(run, 0);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootSync);
+  else bootSync();
 })(typeof window !== 'undefined' ? window : globalThis);

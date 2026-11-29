@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.54';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.55';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -129,6 +129,7 @@ function registerTangoEx(){
   });
 }
 registerTangoEx();
+function registerVf(){
 /* 單語頁動詞變化聽力（v3.36）：BOOK.vf（vforms.js）→ 虛擬對話 vf<j>，音檔 audio/vf<j>_<k>.mp3；只在單語頁用，不進複習／測驗 */
 (B.vf || []).forEach((v, j) => { DLG['vf'+j] = {id:'vf'+j, l:0, vf:true, vg:v.g, vw:v.w, vk:v.f[0][3], vfu:v.f[0][1], title:v.w+' 動詞變化', scene:'', sp:{A:{name:'動詞變化', voice:'f'}},
   lines: v.f.map(f => ({s:'A', ja:f[2], furi:f[1], kana:f[3], zh:f[0], say:f[2], lab:f[0], g:[], v:[]}))}; });
@@ -136,6 +137,35 @@ registerTangoEx();
 Object.entries(B.vfx || {}).forEach(([j, m]) => { const v = (B.vf||[])[j]; if(!v) return;
   DLG['vfx'+j] = {id:'vfx'+j, l:0, vfx:true, title:v.w+' 造句', scene:'', sp:{A:{name:'造句', voice:'f'}},
     lines: v.f.map((_, k) => { const x = m[k]; return x ? {s:'A', furi:x[0], ja:x[0].replace(/《[^》]*》|[【】]/g, ''), kana:x[1], zh:x[2], say:x[0].replace(/《[^》]*》|[【】]/g, ''), g:[], v:[]} : {s:'A', ja:'', kana:'', zh:'', g:[], v:[], none:true}; })}; });
+}
+registerVf();
+const _scriptP = {};
+function loadScript(src){
+  if(_scriptP[src]) return _scriptP[src];
+  _scriptP[src] = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => { delete _scriptP[src]; reject(new Error('無法載入 '+src)); };
+    document.head.appendChild(s);
+  });
+  return _scriptP[src];
+}
+async function ensureTangoEx(){
+  if(!B.tangoEx) await loadScript('tango-ex.js');
+  registerTangoEx();
+}
+async function ensureVf(){
+  if(!B.vf) await loadScript('vforms.js');
+  if(!B.vfx) await loadScript('vfex.js');
+  if(!window.VRule) await loadScript('vrule.js');
+  registerVf();
+}
+function prefetchExtras(){
+  const run = () => { Promise.all([ensureMix(), ensureTangoEx(), ensureVf()]).catch(() => {}); };
+  if(window.requestIdleCallback) requestIdleCallback(run, {timeout:1500});
+  else setTimeout(run, 200);
+}
 const vfExR = {};   // 造句顯示狀態（0 隱藏／1 日文＋假名／2 加中文），只存在記憶體
 function vfExHTML(vid, k){
   const xid = vid.replace(/^vf/, 'vfx'), d = /^vf\d+$/.test(vid) && DLG[xid], ln = d && d.lines[k]; if(!ln || ln.none) return '';
@@ -704,11 +734,21 @@ function myAct(act, b){
   else if(act==='mytts'){ const f = b.closest('form.myform'); const v = f && myFormVals(f); if(v && (v.kana||v.ja)){ stopAll(); speakTTS(v.kana || v.ja, playToken); } else toast('先填假名'); }
   else if(act==='myexport') myExport();
 }
-/* 綜合聽力測驗（v3.26）：句庫 BOOK.mix（mix.js）→ 虛擬對話 mx，音檔 audio/mx_<i>.mp3，複習 key mx:<i>（append-only，走既有同步） */
-const MIX = B.mix || [];
+/* 綜合聽力測驗（v3.26）：句庫 BOOK.mix（mix.js，首屏之後再載入）→ 虛擬對話 mx，音檔 audio/mx_<i>.mp3，複習 key mx:<i>（append-only，走既有同步） */
+let MIX = [];
+let MXF = {};
 const MIX_LV = {e:'簡單', m:'中等', h:'難'};
-if(MIX.length) DLG.mx = {id:'mx', l:0, mix:true, title:'綜合聽力測驗', scene:'', sp:{A:{name:'綜合', voice:'f'}},
-  lines: MIX.map((x, i) => ({s:'A', ja:x.ja, furi:x.furi, kana:x.kana, zh:x.zh, say:x.say, g:x.g||[], v:[], mx:x, lab:`${x.l?`第${x.l}課`:'入門'}・${MIX_LV[x.lv]||'中等'}・#${i+1}`}))};
+function registerMix(){
+  MIX = B.mix || [];
+  MXF = B.mixForms || {};
+  if(MIX.length) DLG.mx = {id:'mx', l:0, mix:true, title:'綜合聽力測驗', scene:'', sp:{A:{name:'綜合', voice:'f'}},
+    lines: MIX.map((x, i) => ({s:'A', ja:x.ja, furi:x.furi, kana:x.kana, zh:x.zh, say:x.say, g:x.g||[], v:[], mx:x, lab:`${x.l?`第${x.l}課`:'入門'}・${MIX_LV[x.lv]||'中等'}・#${i+1}`}))};
+}
+registerMix();
+async function ensureMix(){
+  if(!(B.mix && B.mix.length)) await loadScript('mix.js');
+  registerMix();
+}
 // 課本頁序：每課依課本頁面順序交錯排列「本文」與「文型」，同一頁先出現者在前；實用會話（自編）放最後
 const GFIRST = {'1-3':1, '7-5':1, '15-3':1, '15-4':1}; // 這兩頁課本是「文型」印在「本文」上面（p.26、p.93）
 function flowOf(n){
@@ -1028,7 +1068,7 @@ function shuffle(a){ a = a.slice(); for(let i=a.length-1;i>0;i--){ const j = Mat
 
 /* ---------------- side nav ---------------- */
 function renderSide(cur){
-  $('#side').innerHTML = searchFormHTML('', 'sside') + `<a href="#/" class="${cur==='home'?'cur':''}">🏠 首頁</a><a href="#/review" class="${cur==='review'?'cur':''}">📝 複習清單（${revCount()}）</a><a href="#/mine" class="${cur==='mine'?'cur':''}">⭐ 我的單語（${myList().length}）</a>${MIX.length?`<a href="#/mix" class="${cur==='mix'?'cur':''}">🎧 綜合聽力測驗</a>`:''}<a href="#/p/b/0" class="${cur==='book'?'cur':''}">📚 整本課本（全部頁面）</a>` +
+  $('#side').innerHTML = searchFormHTML('', 'sside') + `<a href="#/" class="${cur==='home'?'cur':''}">🏠 首頁</a><a href="#/review" class="${cur==='review'?'cur':''}">📝 複習清單（${revCount()}）</a><a href="#/mine" class="${cur==='mine'?'cur':''}">⭐ 我的單語（${myList().length}）</a><a href="#/mix" class="${cur==='mix'?'cur':''}">🎧 綜合聽力測驗</a><a href="#/p/b/0" class="${cur==='book'?'cur':''}">📚 整本課本（全部頁面）</a>` +
     B.lessons.map(l => { const p = lessonProgress(l.n); return `<a href="#/l/${l.n}" class="${cur===l.n?'cur':''}">${l.n?`第${l.n}課 `:''}${esc(l.t)}<small>${esc(l.zh)}・${p.done}/${p.total} 完成</small></a>`; }).join('');
 }
 
@@ -1047,7 +1087,7 @@ function viewHome(){
     <span class="small mute">已完成對話 ${doneD}/${totalD}</span>
   </div>
   <a class="card mxhome myhome" href="#/mine"><div class="mxhome-ic">⭐</div><div><div class="ltitle">我的單語</div><div class="small mute">${myList().length ? `已有 ${myList().length} 個自己加的字・` : ''}在單語或例句按 ☆ 就能加進我的單語（連同那一句）；左邊打勾是加入複習清單。也可以自己輸入新字。先聽再看、可練習；只存在你的裝置與你的同步帳號。</div></div></a>
-  ${MIX.length?`<a class="card mxhome" href="#/mix"><div class="mxhome-ic">🎧</div><div><div class="ltitle">綜合聽力測驗</div><div class="small mute">自己選課（單選、複選、連選），用這幾課的單語、本文、文型組成新句子，先聽再看；下拉看用到的單語、文型與動詞・形容詞變化。</div></div><span class="mxhome-go">›</span></a>`:''}
+  <a class="card mxhome" href="#/mix"><div class="mxhome-ic">🎧</div><div><div class="ltitle">綜合聽力測驗</div><div class="small mute">自己選課（單選、複選、連選），用這幾課的單語、本文、文型組成新句子，先聽再看；下拉看用到的單語、文型與動詞・形容詞變化。</div></div><span class="mxhome-go">›</span></a>
   <div class="small" style="margin:-6px 0 12px"><a href="#/p/b/0" style="color:inherit">📚 翻閱整本課本（全部 272 頁・含第13–18課與附錄）›</a></div>
   <div class="grid">${B.lessons.map(l => { const p = lessonProgress(l.n); const q = B.dialogues.filter(d=>d.l===l.n).map(d=>S.quiz[d.id]).filter(x=>x!=null);
     return `<a class="card" href="#/l/${l.n}"><div class="lnum">${lessonLabel(l.n)} ${UNCERTAIN[l.n]?'<span class="badge u">部分推定</span>':''}</div><div class="ltitle">${esc(l.t)}</div><div class="small mute">${esc(l.zh)}</div><div class="small mute">${esc(l.topic)}</div>
@@ -1988,7 +2028,6 @@ function mixInfoHTML(i){
   return h + `</div>`;
 }
 /* 單語裡的動詞／形容詞：可展開的變化表（BOOK.mixForms，建置時產生並用詞典驗證），本句用到的那一形標紅 */
-const MXF = B.mixForms || {};
 const MXF_OPEN_KEY = 'nhStudy.mixFormsOpen';   // 變化表預設展開；收合後記住（獨立於 bunkaListen.v2）
 function mixFormsOpen(){ try{ return localStorage.getItem(MXF_OPEN_KEY) !== '0'; }catch(e){ return true; } }
 document.addEventListener('toggle', e => { const d = e.target; if(!d || !d.classList || !d.classList.contains('mxft')) return;
@@ -2476,7 +2515,7 @@ async function openSettings(){
     <div><b>重設</b><div class="row" style="margin-top:6px"><button class="btn sm ghost" id="rsReview">清空複習清單</button><button class="btn sm ghost" id="rsAll">清除所有進度</button></div></div>
   </div>
   ${window.NhSync && NhSync.configReady() ? NhSync.panelHTML('settings') : ''}
-  <div class="foot">版本 ${APP_VER}（單語、例句列重新排版：☆ 和播放按鈕排在同一列，畫面比較緊湊）</div>
+  <div class="foot">版本 ${APP_VER}（開 App 先從本機快取畫出畫面，比較不會空白等待）</div>
   <div class="row" style="margin-top:10px"><button class="btn" id="closeS">完成</button></div>`;
   $('#sheet').classList.remove('hidden');
   $('#cacheInfo').innerHTML = await cacheStatus();
@@ -2600,6 +2639,18 @@ document.addEventListener('click', e => { const a = e.target.closest('a.sgo'); i
   if(location.hash === a.getAttribute('href')){ e.preventDefault(); route(); } });
 
 /* ---------------- router ---------------- */
+function hideBoot(){
+  const el = document.getElementById('boot');
+  if(el){ el.classList.add('off'); el.setAttribute('aria-hidden','true'); setTimeout(() => { if(el.parentNode) el.remove(); }, 280); }
+  document.documentElement.classList.add('booted');
+}
+function extrasNeeded(){
+  const a = (location.hash.replace(/^#\/?/, '').split('/')[0] || '');
+  const jobs = [];
+  if(a==='t' || a==='review' || a==='s' || a==='mine' || a==='q'){ jobs.push(ensureTangoEx(), ensureVf()); }
+  if(a==='mix' || a==='review' || a==='s' || a==='q') jobs.push(ensureMix());
+  return jobs.length ? Promise.all(jobs) : Promise.resolve();
+}
 function renderRoute(){
   const h = location.hash.replace(/^#\/?/, '');
   const [a, b] = h.split('/');
@@ -2615,13 +2666,20 @@ function renderRoute(){
   else if(a==='s'){ let q = ''; try{ q = decodeURIComponent(h.slice(2)); }catch(e){ q = h.slice(2); } viewSearch(q); }
   else viewHome();
 }
+let _routeN = 0;
 function route(){
   stopAll(); closeSheet();
   if(!location.hash.startsWith('#/p/')) pv = null;
-  renderRoute();
-  updateChips(); window.scrollTo(0,0);
-  if(pendingHL) setTimeout(applyHL, 60);
-  if(pendingBM) setTimeout(applyBM, 80);
+  const n = ++_routeN;
+  const go = () => {
+    if(n !== _routeN) return;
+    renderRoute();
+    updateChips(); window.scrollTo(0,0);
+    hideBoot();
+    if(pendingHL) setTimeout(applyHL, 60);
+    if(pendingBM) setTimeout(applyBM, 80);
+  };
+  extrasNeeded().then(go).catch(err => { try{ console.warn(err); toast('部分資料載入失敗，請再試一次'); }catch(e){} go(); });
 }
 /* 雲端合併後立刻重畫目前頁面與側欄（不關掉設定、不把捲動跳回頂端；播放中只更新計數以免中斷）。 */
 let keepReveal = false; // refreshView re-renders the same page: keep what the user revealed
@@ -2673,6 +2731,7 @@ async function countView(){
 }
 window.NhApp = { S, save, LS_KEY, toast, route, refreshView, esc, updateChips };
 route();
+prefetchExtras();
 setTimeout(countView, 1500); // after first render; never blocks the app
 
 // 頂端列高度（含 iPhone 瀏海）→ CSS --hdr，讓播放列／側欄剛好貼在頂端列下面
@@ -2699,7 +2758,7 @@ function updAskVer(w){ return new Promise(res => { try{ const ch = new MessageCh
 async function updWaiting(reg){
   if(!reg || !reg.waiting || !navigator.serviceWorker.controller) return;
   const v = await updAskVer(reg.waiting);
-  // 頁面本身已經是新版（殼層是網路優先，一般重新整理就會拿到新檔）→ 讓等待中的同版 SW 安靜接手，不重整、不提示
+  // 頁面本身已經是新版（殼層快取優先，新版本靠 version.json 提示）→ 讓等待中的同版 SW 安靜接手，不重整、不提示
   if(v && !verNewer(v, APP_VER)){ if(v === APP_VER){ UPD.silent = true; reg.waiting.postMessage({type:'skipWaiting'}); } return; }
   updShow(v);
 }

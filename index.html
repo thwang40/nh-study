@@ -13,6 +13,14 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<style>
+/* 內嵌開機畫面：不等 style.css／腳本，避免 iPhone 主畫面 PWA 先出現一片空白 */
+html,body{margin:0;background:#013438;color:#f6f7f5}
+#boot{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#013438;color:#f6f7f5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.04em;-webkit-user-select:none;user-select:none}
+#boot .boot-mark{font-size:28px;font-weight:800;margin:0 0 10px}
+#boot .boot-msg{font-size:15px;opacity:.9}
+#boot.off{opacity:0;pointer-events:none;transition:opacity .2s}
+</style>
 <script>
 /* 在 hash 路由啟動前，先把 Google OAuth 回傳的 id_token 收進 sessionStorage */
 (function(){
@@ -30,8 +38,9 @@
 </script>
 </head>
 <body>
+<div id="boot" role="status" aria-live="polite"><div class="boot-mark">聽</div><div class="boot-msg">撿角日語 載入中…</div></div>
 <header class="top">
-  <a href="#/" class="brand" aria-label="首頁"><span class="logo">聽</span><span><b>撿角日語<span class="hver" id="hver">v3.54</span></b><small>第1～18課・課本本文＋實用會話</small></span></a>
+  <a href="#/" class="brand" aria-label="首頁"><span class="logo">聽</span><span><b>撿角日語<span class="hver" id="hver">v3.55</span></b><small>第1～18課・課本本文＋實用會話</small></span></a>
   <div class="tools">
     <a href="#/s/" class="chip" id="searchChip" aria-label="搜尋" title="搜尋">🔍</a>
     <button id="speedBtn" class="chip" title="播放速度">1.0x</button>
@@ -46,23 +55,18 @@
 </div>
 <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"><div class="sheet-body" id="sheetBody"></div></div>
 <div id="toast" class="toast hidden"></div>
-<script src="data.js"></script>
-<script src="tango.js"></script>
-<script src="tango-ex.js"></script>
-<script src="mix.js"></script>
-<script src="vforms.js"></script>
-<script src="vfex.js"></script>
-<script src="mine-core.js"></script>
-<script src="vrule.js"></script>
-<script src="mine.js"></script>
-<script src="tags.js"></script>
-<script src="ill.js"></script>
-<script src="sec.js"></script>
-<script src="blk.js"></script>
-<script src="firebase-config.js"></script>
-<script src="sync-merge.js"></script>
-<script src="sync-auth.js"></script>
-<script src="app.js"></script>
-<script src="sync.js"></script>
+<script defer src="data.js"></script>
+<script defer src="tango.js"></script>
+<script defer src="mine-core.js"></script>
+<script defer src="mine.js"></script>
+<script defer src="tags.js"></script>
+<script defer src="ill.js"></script>
+<script defer src="sec.js"></script>
+<script defer src="blk.js"></script>
+<script defer src="firebase-config.js"></script>
+<script defer src="sync-merge.js"></script>
+<script defer src="sync-auth.js"></script>
+<script defer src="app.js"></script>
+<script defer src="sync.js"></script>
 </body>
 </html>

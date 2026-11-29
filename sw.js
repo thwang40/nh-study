@@ -1,5 +1,5 @@
-const APP_VER = '3.54';   // 要和 app.js APP_VER、version.json、index.html 一致（test_version.js 會檢查）
-const SHELL = 'nh-shell-v103', AUDIO = 'nh-audio-v9', PAGES = 'nh-pages-v1';
+const APP_VER = '3.55';   // 要和 app.js APP_VER、version.json、index.html 一致（test_version.js 會檢查）
+const SHELL = 'nh-shell-v104', AUDIO = 'nh-audio-v9', PAGES = 'nh-pages-v1';
 const SHELL_FILES = ['./','index.html','style.css','app.js','data.js','tango.js','tango-ex.js','mix.js','vforms.js','vfex.js','mine-core.js','vrule.js','mine.js','tags.js','ill.js','sec.js','blk.js','firebase-config.js','sync-merge.js','sync-auth.js','sync.js','auth-callback.html','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png','icons/maskable-512.png'].concat(["pages/ill2/1-T1_0.webp", "pages/ill2/1-T2_0.webp", "pages/ill2/1-T3_0.webp", "pages/ill2/1-T3_1.webp", "pages/ill2/10-T1_0.webp", "pages/ill2/10-T2_0.webp", "pages/ill2/11-T1_0.webp", "pages/ill2/11-T2_0.webp", "pages/ill2/11-T3_0.webp", "pages/ill2/12-T1_0.webp", "pages/ill2/12-T2_0.webp", "pages/ill2/12-T2_1.webp", "pages/ill2/12-T2_2.webp", "pages/ill2/12-T2_3.webp", "pages/ill2/12-T2_4.webp", "pages/ill2/2-T1_0.webp", "pages/ill2/2-T1_1.webp", "pages/ill2/2-T1_2.webp", "pages/ill2/2-T1_3.webp", "pages/ill2/2-T1_4.webp", "pages/ill2/2-T1_5.webp", "pages/ill2/2-T1_6.webp", "pages/ill2/2-T1_7.webp", "pages/ill2/2-T2_0.webp", "pages/ill2/3-T1_0.webp", "pages/ill2/3-T1_1.webp", "pages/ill2/4-T2_0.webp", "pages/ill2/4-T2_1.webp", "pages/ill2/5-T1_0.webp", "pages/ill2/5-T2_0.webp", "pages/ill2/5-T2_1.webp", "pages/ill2/5-T2_2.webp", "pages/ill2/6-T1_0.webp", "pages/ill2/6-T1_1.webp", "pages/ill2/6-T1_2.webp", "pages/ill2/6-T1_3.webp", "pages/ill2/6-T1_4.webp", "pages/ill2/6-T2_0.webp", "pages/ill2/6-T2_1.webp", "pages/ill2/6-T2_2.webp", "pages/ill2/6-T3_0.webp", "pages/ill2/6-T3_1.webp", "pages/ill2/6-T3_2.webp", "pages/ill2/6-T3_3.webp", "pages/ill2/6-T3_4.webp", "pages/ill2/6-T3_5.webp", "pages/ill2/7-T1_0.webp", "pages/ill2/7-T1_1.webp", "pages/ill2/7-T2_0.webp", "pages/ill2/7-T2_1.webp", "pages/ill2/7-T2_2.webp", "pages/ill2/7-T3_0.webp", "pages/ill2/7-T3_1.webp", "pages/ill2/8-T1_0.webp", "pages/ill2/8-T1_1.webp", "pages/ill2/8-T2_0.webp", "pages/ill2/9-T1_0.webp", "pages/ill2/9-T2_0.webp", "pages/ill2/9-T2_1.webp", "pages/ill2/9-T3_0.webp", "pages/ill2/9-T3_1.webp"]);
 self.window = self; importScripts('data.js'); importScripts('tango.js'); importScripts('tango-ex.js'); importScripts('mix.js'); importScripts('vforms.js'); importScripts('vfex.js'); importScripts('mine.js');
 const AUDIO_FILES = self.BOOK.dialogues.flatMap(d => d.lines.flatMap((_, i) => [`audio/${d.id}_${i}.mp3`, `audio/${d.id}_${i}_s.mp3`]));
@@ -125,13 +125,23 @@ self.addEventListener('fetch', e => {
     })());
     return;
   }
-  // shell: network-first (revalidated, so a new deploy shows on the next reload); offline or slow (>3 s) → cached copy
+  // shell: cache-first, then revalidate in the background.
+  // 新版本仍靠 version.json（不快取）＋頁面上方「有新版本」提示；開 App 不再為了檢查更新而空等。
   e.respondWith((async () => {
     const c = await caches.open(SHELL);
-    const net = fetch(e.request, {cache: 'no-cache'}).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => null);
-    const hit = await c.match(e.request, {ignoreSearch: true});
-    if (!hit) return (await net) || (await c.match('index.html'));
-    const r = await Promise.race([net, new Promise(res => setTimeout(() => res(null), 3000))]);
-    return (r && r.ok) ? r : hit;
+    const hit = await c.match(e.request, {ignoreSearch: true})
+      || await c.match(url.pathname.replace(/^.*\//, ''))
+      || ((url.pathname.endsWith('/') || /index\.html$/.test(url.pathname)) ? (await c.match('./') || await c.match('index.html')) : null);
+    if (hit) {
+      e.waitUntil(fetch(e.request, {cache: 'no-cache'}).then(r => { if (r.ok) return c.put(e.request, r.clone()); }).catch(() => {}));
+      return hit;
+    }
+    try {
+      const r = await fetch(e.request);
+      if (r.ok) await c.put(e.request, r.clone());
+      return r;
+    } catch (err) {
+      return (await c.match('index.html')) || (await c.match('./')) || new Response('offline', {status: 504});
+    }
   })());
 });
