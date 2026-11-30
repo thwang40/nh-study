@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.66';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.67';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -3372,6 +3372,34 @@ async function countView(){
 const YT_KEY = 'nhStudy.yt';
 const PREF = (() => { try{ const o = JSON.parse(localStorage.getItem(YT_KEY)||'{}') || {}; return {size: ['S','M','L'].includes(o.size) ? o.size : ((window.innerWidth||800) < 560 ? 'S' : 'M'), back: o.back === 2 ? 2 : 1, hide: !!o.hide}; }catch(e){ return {size:'M', back:1, hide:false}; } })();
 function prefSave(){ try{ localStorage.setItem(YT_KEY, JSON.stringify(PREF)); }catch(e){} }
+/* v3.67 影片高度可以拖拉：面板下緣的把手上下拖；高度另外存在 localStorage nhStudy.ytH（不寫入 bunkaListen.v2）。
+   S／M／L 是預設高度（按了會清掉自訂高度）；連點兩下把手＝回到預設。拖拉時在影片上蓋一層透明板，iframe 才不會吃掉手勢。 */
+const YTH_KEY = 'nhStudy.ytH', YTH_MIN = 90;
+let YTH = (() => { try{ const o = JSON.parse(localStorage.getItem(YTH_KEY)||'null'); return o && +o.h > 0 ? +o.h : 0; }catch(e){ return 0; } })();
+const ythMax = () => Math.max(YTH_MIN + 40, Math.round(Math.min((window.innerHeight||800) * 0.72, 900)));
+const ythClamp = h => Math.round(Math.min(ythMax(), Math.max(YTH_MIN, h)));
+function ythSave(){ try{ if(YTH) localStorage.setItem(YTH_KEY, JSON.stringify({h:YTH})); else localStorage.removeItem(YTH_KEY); }catch(e){} }
+function ythApply(){ const f = document.querySelector('#ytDock .ytframe'); if(!f) return; f.style.height = YTH && !PREF.hide ? ythClamp(YTH)+'px' : '';
+  const g = document.querySelector('#ytDock .ytgrip'); if(g){ g.setAttribute('aria-valuenow', String(Math.round(f.getBoundingClientRect().height))); g.setAttribute('aria-valuemax', String(ythMax())); } }
+function ythSet(h){ YTH = h ? ythClamp(h) : 0; ythSave(); ythApply(); }
+function ythReset(){ ythSet(0); PREF.size = (window.innerWidth||800) < 560 ? 'S' : 'M'; PREF.hide = false; prefSave(); paintDock(); toast('影片高度回到預設'); }
+function ythBind(dock){
+  const g = dock.querySelector('.ytgrip'), f = dock.querySelector('.ytframe'); if(!g || !f || g._b) return; g._b = 1;
+  let st = null, lastUp = 0;
+  const end = e => { if(!st) return; const moved = st.moved; try{ g.releasePointerCapture(st.id); }catch(_){}
+    if(st.cover) st.cover.remove(); f.classList.remove('dragging'); document.documentElement.classList.remove('ytdragging'); st = null;
+    if(moved){ ythSave(); lastUp = 0; } else { const t = Date.now(); if(t - lastUp < 380){ lastUp = 0; ythReset(); } else lastUp = t; } };
+  g.addEventListener('pointerdown', e => { if(e.button > 0) return; e.preventDefault();
+    const cover = document.createElement('div'); cover.className = 'ytcover'; f.appendChild(cover);
+    st = {id:e.pointerId, y:e.clientY, h:f.getBoundingClientRect().height, top:f.getBoundingClientRect().top, moved:false, cover}; f.classList.add('dragging'); document.documentElement.classList.add('ytdragging');
+    try{ g.setPointerCapture(e.pointerId); }catch(_){} });
+  g.addEventListener('pointermove', e => { if(!st || e.pointerId !== st.id) return; e.preventDefault(); const dy = e.clientY - st.y; if(Math.abs(dy) > 3) st.moved = true;
+    if(st.moved){ if(PREF.hide){ PREF.hide = false; prefSave(); paintDock(); } YTH = ythClamp(Math.min(st.h + dy, (window.innerHeight||800) - st.top - 30)); f.style.height = YTH+'px'; } });   // 把手不會被拖到畫面外
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end); g.addEventListener('lostpointercapture', end);
+  g.addEventListener('keydown', e => { const k = e.key; if(k !== 'ArrowUp' && k !== 'ArrowDown' && k !== 'Home') return; e.preventDefault();
+    if(k === 'Home'){ ythReset(); return; } ythSet(f.getBoundingClientRect().height + (k === 'ArrowDown' ? 20 : -20)); });
+}
+window.addEventListener('resize', () => { if(YTH) ythApply(); });
 const YTS = {player:null, ready:false, vid:'', key:'', d:null, i:-1, st:0, en:0, timer:0, done:null, token:-1, paused:false, loop:'', rate:0, gen:0};
 window.YTS = YTS;
 const isOff = () => navigator.onLine === false;
@@ -3500,7 +3528,8 @@ function dockHTML(v){
       <span class="seg ytbk" role="group" aria-label="倒退秒數"><span class="ytbkl">倒退</span>${[1,2].map(n => `<button type="button" data-act="ytbackn" data-n="${n}" class="${PREF.back===n?'on':''}" title="每次倒退 ${n} 秒">${n}s</button>`).join('')}</span>
       <button type="button" class="btn sm ghost" data-act="ytdback" title="目前這一句倒退 ${PREF.back} 秒"${YTS.key?'':' disabled'}>−${PREF.back}s</button>
       <button type="button" class="btn sm ghost" data-act="ythide">${PREF.hide ? '顯示影片' : '隱藏'}</button></div>
-    <div class="ytframe sz${PREF.size}${PREF.hide?' hid':''}"><div id="ytPlayer"></div></div>
+    <div class="ytframe sz${PREF.size}${PREF.hide?' hid':''}"${YTH && !PREF.hide ? ` style="height:${ythClamp(YTH)}px"` : ''}><div id="ytPlayer"></div></div>
+    <div class="ytgrip${PREF.hide?' hidden':''}" role="slider" tabindex="0" aria-orientation="vertical" aria-label="拖拉調整影片高度（連點兩下回到預設）" aria-valuemin="${YTH_MIN}" title="上下拖拉調整影片高度；連點兩下回到預設"><span></span></div>
     <div class="ytnote${isOff()?'':' hidden'}" data-ytnote>${isOff() ? esc(offMsg()) : ''}</div>
   </div>`;
 }
@@ -3512,6 +3541,7 @@ function ensureDock(d){
   /* 放進頁面上方黏住的播放列（.player），捲動時影片和「全部播放／速度」一起留在畫面上方 */
   const host = document.querySelector('#view .player') || document.getElementById('ytDockSlot');
   if(host) host.appendChild(dock); else { const vw = document.getElementById('view'); vw.insertBefore(dock, vw.firstChild); }
+  ythBind(dock); ythApply();
   return dock;
 }
 function paintDock(){
@@ -3519,6 +3549,7 @@ function paintDock(){
   dock.querySelectorAll('[data-act="ytsize"]').forEach(b => b.classList.toggle('on', b.dataset.z === PREF.size));
   dock.querySelectorAll('[data-act="ytbackn"]').forEach(b => b.classList.toggle('on', +b.dataset.n === PREF.back));
   const f = dock.querySelector('.ytframe'); if(f){ f.className = `ytframe sz${PREF.size}${PREF.hide?' hid':''}`; }
+  const gr = dock.querySelector('.ytgrip'); if(gr) gr.classList.toggle('hidden', !!PREF.hide); ythApply();
   const h = dock.querySelector('[data-act="ythide"]'); if(h) h.textContent = PREF.hide ? '顯示影片' : '隱藏';
   const nb = dock.querySelector('[data-act="ytdback"]'); if(nb){ nb.textContent = `−${PREF.back}s`; nb.title = `目前這一句倒退 ${PREF.back} 秒`; }
   document.querySelectorAll('[data-act="ytback"]').forEach(b => { b.textContent = `−${PREF.back}s`; b.title = b.ariaLabel = `倒退 ${PREF.back} 秒`; });
@@ -3659,7 +3690,7 @@ document.addEventListener('click', e => {
   if(act === 'ytplay' && d) ytToggle(d, i);
   else if(act === 'ytback' && d) ytBack(d, i, PREF.back);
   else if(act === 'ytloop' && d) ytLoop(d, i);
-  else if(act === 'ytsize'){ PREF.size = b.dataset.z; PREF.hide = false; prefSave(); paintDock(); }
+  else if(act === 'ytsize'){ PREF.size = b.dataset.z; PREF.hide = false; prefSave(); YTH = 0; ythSave(); paintDock(); }
   else if(act === 'ytbackn'){ PREF.back = +b.dataset.n === 2 ? 2 : 1; prefSave(); paintDock(); toast(`− 按鈕改為倒退 ${PREF.back} 秒`); }
   else if(act === 'ytdback'){ if(YTS.key && YTS.d) ytBack(YTS.d, YTS.i, PREF.back); }
   else if(act === 'ythide'){ PREF.hide = !PREF.hide; prefSave(); paintDock(); }

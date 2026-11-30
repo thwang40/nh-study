@@ -1336,3 +1336,13 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
 .ytfz{font-size:12.5px;color:#444}
 .ytfbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 @media (max-width:560px){ .ytftr{grid-template-columns:minmax(0,1fr) auto;} .ytftm{grid-column:1 / -1} }
+/* v3.67 影片高度拖拉把手（面板下緣） */
+.ytgrip{position:relative;height:18px;display:flex;align-items:center;justify-content:center;background:#1d1d1d;cursor:ns-resize;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.ytgrip span{display:block;width:44px;height:5px;border-radius:3px;background:#8a8a8a;box-shadow:0 -4px 0 -2px transparent}
+.ytgrip:hover span,.ytgrip:focus-visible span,.ytframe.dragging + .ytgrip span{background:var(--gold)}
+.ytgrip:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.ytgrip.hidden,.ytdock.off .ytgrip{display:none}
+.ytframe.dragging{transition:none}
+.ytcover{position:absolute;inset:0;z-index:5;cursor:ns-resize;background:transparent}
+html.ytdragging,html.ytdragging body{cursor:ns-resize;-webkit-user-select:none;user-select:none}
+@media (pointer:coarse){ .ytgrip{height:24px} .ytgrip span{width:52px;height:6px} }

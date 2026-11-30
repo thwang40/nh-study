@@ -127,4 +127,16 @@ t('夢は遥かだ breakdown has the requested lines', () => {
   ['夢は遥かです。', '夢は遥かだ。', '夢遥か', '町は静かだ。', '先生は親切だ。', '遥かな夢'].forEach(x => assert.ok(ja.includes(x), x));
 });
 t('完整說法 audio is in the offline download list', () => assert.ok(/add\(`audio\/ytf_\$\{v\.id\}_\$\{i\}_\$\{k\}`\)/.test(app)));
+// v3.67 影片高度拖拉
+t('video panel has a drag handle (pointer events, overlay during drag, own storage key)', () => {
+  const css = fs.readFileSync(__dirname + '/style.css', 'utf8');
+  assert.ok(/class="ytgrip/.test(app) && /role="slider"/.test(app), 'handle markup');
+  assert.ok(/\.ytgrip\{[^}]*touch-action:none/.test(css), 'handle must not scroll the page');
+  assert.ok(/setPointerCapture/.test(app) && /'pointermove'/.test(app) && /'pointercancel'/.test(app), 'pointer events');
+  assert.ok(/className = 'ytcover'/.test(app) && /\.ytcover\{[^}]*position:absolute;inset:0/.test(css), 'overlay over the iframe while dragging');
+  assert.ok(/const YTH_KEY = 'nhStudy\.ytH'/.test(app) && !/YTH_KEY = 'bunkaListen/.test(app), 'separate storage key');
+  assert.ok(/YTH_MIN = 90/.test(app) && /ythMax = \(\) =>/.test(app), 'min / max bounds');
+  assert.ok(/ythReset\(\)/.test(app) && /act === 'ytsize'\)\{[^}]*YTH = 0/.test(app), 'double-tap reset + S/M/L presets clear custom height');
+  assert.ok(/const LS_KEY = 'bunkaListen\.v2'/.test(app), 'LS_KEY unchanged');
+});
 console.log(n + ' tests passed');
