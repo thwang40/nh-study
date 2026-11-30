@@ -77,4 +77,34 @@ Y.videos.forEach(v => {
 });
 t('practice audio is in the offline download list', () => assert.ok(/add\(`audio\/ytx_\$\{v\.id\}_\$\{i\}_\$\{k\}`\)/.test(app)));
 t('offline video panel hides the black frame', () => assert.ok(/ytdock\$\{isOff\(\)\?' off':''\}/.test(app) && /\.ytdock\.off \.ytframe/.test(fs.readFileSync(__dirname + '/style.css', 'utf8'))));
+// v3.64 單字拆解的動詞／形容詞變化表
+global.window.BOOK.vf = undefined; eval(fs.readFileSync(__dirname + '/vforms.js', 'utf8').replace('typeof window !== \'undefined\' ? window : globalThis', 'window'));
+const VFB = window.BOOK.vf, YV = Y.vf || [];
+t('verb tables exist; shared verbs point at 單語頁 vf<j> with the same 原形', () => {
+  assert.ok(YV.length >= 10);
+  YV.forEach((v, n) => {
+    if(v.vf != null){ assert.ok(VFB[v.vf] && VFB[v.vf].w === v.w, `ytvf${n} shared ${v.w}`); assert.ok(!v.f); assert.strictEqual(v.m.length, VFB[v.vf].f.length, v.w + ' meanings'); return; }
+    assert.ok(!VFB.some(x => x.w === v.w), `${v.w} already in vforms.js — share it instead`);
+    assert.ok(v.f.length >= 12 && v.m.length === v.f.length, v.w);
+    v.f.forEach((f, k) => {
+      assert.ok(!KJ.test(BARE(f[1])), `${v.w} ${f[0]} kanji without reading`);
+      assert.strictEqual(f[1].replace(/《[^》]*》/g, ''), f[2]); assert.ok(!KJ.test(f[3]) && v.m[k], `${v.w} ${f[0]}`);
+      ['', '_s'].forEach(sx => { const p = `${__dirname}/audio/ytvf${n}_${k}${sx}.mp3`; assert.ok(fs.existsSync(p) && fs.statSync(p).size > 1200, "missing " + p); });
+    });
+  });
+});
+t('知る table has 知らない／知っています／知りません with meanings', () => {
+  const v = YV.find(x => x.w === '知る'), plain = v.f.map(f => f[2]);
+  ['知る','知らない','知ります','知りません','知って','知った','知らなかった','知っている','知っています','知りたい','知れる','知ろう'].forEach(x => assert.ok(plain.includes(x), x));
+  const nt = v.note.replace(/《[^》]*》/g, ''); assert.ok(/知っています/.test(nt) && /知りません/.test(nt));
+});
+t('every verb / い形容詞 in 單字拆解 has a table, and the lyric form is highlighted', () => Y.videos.forEach(vd => vd.items.forEach(it => it.ex.w.forEach(w => {
+  if(/^動詞|補助動詞|い形容詞/.test(w[1]) && w[1] !== '同上'){
+    const same = it.ex.w.filter(x => x[0] === w[0]); if(same[0] !== w) return;
+    assert.ok(w[3] && YV[w[3].v], `${it.id} ${w[0]} has no table`);
+    const v = YV[w[3].v], labs = v.f ? v.f.map(f => f[0]) : VFB[v.vf].f.map(f => f[0]);
+    assert.ok(labs.some(l => l.startsWith(w[3].hit)), `${it.id} ${w[0]} hit ${w[3].hit}`);
+  }
+}))));
+t('verb-table audio is in the offline download list', () => assert.ok(/add\(`audio\/ytvf\$\{n\}_\$\{k\}`\)/.test(app)));
 console.log(n + ' tests passed');

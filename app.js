@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.63';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.64';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -143,6 +143,10 @@ registerVf();
    沒有音檔：播放一律走 YouTube 內嵌播放器（本檔最後的 YouTube 區塊）；文字、翻譯離線可用。 */
 const YT_LIST = () => ((B.youtube && B.youtube.videos) || []);
 function registerYt(){
+  /* v3.64 單字拆解的「動詞變化」：BOOK.youtube.vf[n]；單語頁已有的動詞（有 vf 欄位）共用 DLG vf<j>，其他註冊成 ytvf<n>，音檔 audio/ytvf<n>_<k>.mp3 */
+  ((B.youtube && B.youtube.vf) || []).forEach((v, n) => { if(!v.f) return;
+    DLG['ytvf'+n] = {id:'ytvf'+n, l:0, vf:true, ytvf:true, noHow:!!v.noHow, tts:false, vg:v.g, vw:v.w, vk:v.f[0][3], vfu:v.f[0][1], title:v.w+(v.g==='iA'?' 形容詞變化':' 動詞變化'), scene:'', sp:{A:{name:'變化', voice:'f'}},
+      lines: v.f.map((f, k) => ({s:'A', ja:f[2], furi:f[1], kana:f[3], zh:f[0], m:(v.m||[])[k]||'', say:f[2], lab:f[0], g:[], v:[]}))}; });
   YT_LIST().forEach(v => {
     DLG['yt_'+v.id] = {id:'yt_'+v.id, l:'yt', yt:v, tts:false, title:v.title, scene:'', sp:{A:{name:'♪', voice:'f'}},
       lines:(v.items||[]).map(it => ({s:'A', ja:it.ja, furi:it.furi||'', kana:it.kana||'', zh:it.zh||'', note:it.note||'', say:it.ja, st:+it.start, en:+it.end, g:[], v:[]}))};
@@ -193,18 +197,18 @@ function vfJ(n, no){ const m = ((B.vfMap||{})[n]||{}); return m[no]; }
 function vfTextHTML(vid, k){
   const ln = DLG[vid].lines[k], on = !!vfReveal[vid+':'+k];
   if(!on) return maskHTML(ln.ja);
-  return `<span class="ja">${furiHTML(ln.furi)}</span>${S.showKana && ln.kana !== ln.ja ? `<span class="kana">${esc(ln.kana)}</span>` : ''}`;
+  return `<span class="ja">${furiHTML(ln.furi)}</span>${S.showKana && ln.kana !== ln.ja ? `<span class="kana">${esc(ln.kana)}</span>` : ''}${ln.m ? `<span class="vfm">${esc(ln.m)}</span>` : ''}`;
 }
-function vfRowHTML(vid, k){
-  const key = vid+':'+k, ln = DLG[vid].lines[k], on = !!vfReveal[key];
+function vfRowHTML(vid, k, hit){
+  const key = vid+':'+k, ln = DLG[vid].lines[k], on = !!vfReveal[key], isHit = !!(hit && (ln.lab||'').startsWith(hit));
   const q = vfCanHow(vid, k) ? `<button type="button" class="ibtn s vfq${vfHow[key]?' on':''}" data-act="vfhow" data-k="${key}" aria-label="怎麼變" title="怎麼變（會顯示答案）">❓</button>` : '';
-  return `<div class="vfrow${curPlaying===key?' playing':''}" data-key="${key}"><span class="vflab">${q}<span class="vflt">${esc(ln.lab)}</span></span>
+  return `<div class="vfrow${curPlaying===key?' playing':''}${isHit?' vfhit':''}" data-key="${key}"><span class="vflab">${q}<span class="vflt">${esc(ln.lab)}</span>${isHit?'<span class="vfhitt">歌詞用這個形</span>':''}</span>
     <span class="vftx${on?'':' masked'}" data-act="vfrv" data-k="${key}" role="button" tabindex="0" aria-label="${on?'隱藏':'顯示日文'}">${vfTextHTML(vid, k)}</span>
     <span class="vfbtn"><button class="ibtn s" data-act="play" data-d="${vid}" data-i="${k}" aria-label="播放" title="播放">🔊</button></span>${vfExHTML(vid, k)}${vfHow[key] ? vfHowHTML(vid, k) : ''}</div>`;
 }
 /* v3.50 ❓ 怎麼變：點了才顯示（含這個字的答案），只存在記憶體 */
 const vfHow = {};
-function vfKind(d){ return d && d.vk && d.vg && window.VRule ? VRule.kindOf(d.vk, d.vg, d.vw) : null; }
+function vfKind(d){ return d && !d.noHow && d.vk && d.vg && window.VRule ? VRule.kindOf(d.vk, d.vg, d.vw) : null; }
 function vfCanHow(vid, k){ const d = DLG[vid]; return !!(vfKind(d) && VRule.keyOf(d.lines[k].lab)); }
 function vfHowHTML(vid, k){
   const d = DLG[vid], ln = d.lines[k], key = VRule.keyOf(ln.lab), e = key && VRule.explain(d.vk, d.vg, key, d.vw, ln.kana); if(!e) return '';
@@ -219,16 +223,16 @@ function vfRulesHTML(vid){
     <div class="vfrnote small mute">用別的字當例子，不會看到這個字的答案。${kind === 'suru' || kind === 'kuru' ? 'III 類只有「する」和「来（く）る」兩個，要整個背起來。' : kind === 'ichidan' ? 'II 類最簡單：去掉る，再接上後面的部分。' : 'I 類看最後一個字（う段）換成同一行的あ・い・え・お段。'}</div>
     <div class="vfrtab">${rows.map(r => `<div class="vfrr"><span class="vfrn">${esc(r.name)}</span><span class="vfrd">${esc(r.rule)}<span class="vfrex">例：${furiHTML(r.ex)}</span></span></div>`).join('')}</div></details>`;
 }
-function vfDetailsHTML(vid, glab){
-  const d = DLG[vid]; if(!d) return '';
+function vfDetailsHTML(vid, glab, o){
+  const d = DLG[vid]; if(!d) return ''; o = o || {};
   const all = d.lines.every((_, k) => vfReveal[vid+':'+k]);
-  return `<details class="vfd" data-j="${vid}"><summary class="vfsum">🔤 動詞變化・聽力練習 <span class="vfg">${esc(glab)}・${d.lines.length} 種</span></summary>
+  return `<details class="vfd${o.cls?' '+o.cls:''}" data-j="${vid}"${o.hit?` data-hit="${esc(o.hit)}"`:''}${o.yk?` data-yk="${esc(o.yk)}"`:''}${o.open?' open':''}><summary class="vfsum">🔤 ${o.adj?'形容詞':'動詞'}變化・聽力練習 <span class="vfg">${esc(glab)}・${d.lines.length} 種</span></summary>
     <div class="vfbar"><button type="button" class="btn sm" data-act="vfall" data-j="${vid}">▶ 依序播放</button><button type="button" class="btn sm ghost" data-act="vfshow" data-j="${vid}">${all?'🙈 全部隱藏':'👁 全部顯示'}</button><span class="small mute">先聽，再點灰條看答案；不懂怎麼變按 ❓；🗣 是用這個形的造句</span></div>
-    ${vfRulesHTML(vid)}<div class="vflist">${vfGroups(d).map(g => `<div class="vfgrp"><div class="vfgh">${esc(g.t)}</div>${g.ks.map(k => vfRowHTML(vid, k)).join('')}</div>`).join('')}</div></details>`;
+    ${o.note||''}${vfRulesHTML(vid)}<div class="vflist">${vfGroups(d).map(g => `<div class="vfgrp"><div class="vfgh">${esc(g.t)}</div>${g.ks.map(k => vfRowHTML(vid, k, o.hit)).join('')}</div>`).join('')}</div></details>`;
 }
 /* v3.49 動詞變化依「組」排：每組由上往下讀（普通形 4 種 → 禮貌形 4 種 → …），依序播放也照這個順序；音檔編號不變 */
 const VF_GRP = [['普通形（現在・過去／肯定・否定）', /^(辭書形|ない形|た形|なかった形)/], ['禮貌形（ます形）', /^(ます形|ません|ました|ませんでした)/],
-  ['て形（て形・ている）', /^(て形|ている)/], ['た〜（たい：想要～）', /^たい/], ['邀約・意向（〜ましょう／〜よう）', /^(ましょう|意向形)/], ['可能・假定・命令・禁止', /^(可能形|ば形|命令形|禁止形)/],
+  ['て形（て形・ている）', /^(て形|てい)/], ['禮貌形（です）', /^(です|ないです|かったです|なかったです)/], ['く形（副詞・くなる）', /^(く形|くなる)/], ['た〜（たい：想要～）', /^たい/], ['邀約・意向（〜ましょう／〜よう）', /^(ましょう|意向形)/], ['可能・假定・命令・禁止', /^(可能形|ば形|命令形|禁止形)/],
   ['被動・使役', /^(受身形|使役形|使役受身形)/]];
 function vfGroups(d){
   const used = new Set(), out = [];
@@ -244,7 +248,7 @@ function vfBlockHTML(n, no){
 }
 function vfRerender(vid){
   document.querySelectorAll(`details.vfd[data-j="${vid}"]`).forEach(dt => {
-    dt.querySelectorAll('.vfrow').forEach(r => { const k = +r.dataset.key.split(':')[1]; const t = document.createElement('div'); t.innerHTML = vfRowHTML(vid, k); r.replaceWith(t.firstElementChild); });
+    dt.querySelectorAll('.vfrow').forEach(r => { const k = +r.dataset.key.split(':')[1]; const t = document.createElement('div'); t.innerHTML = vfRowHTML(vid, k, dt.dataset.hit); r.replaceWith(t.firstElementChild); });
     const all = DLG[vid].lines.every((_, k) => vfReveal[vid+':'+k]); const b = dt.querySelector('[data-act="vfshow"]'); if(b) b.textContent = all ? '🙈 全部隱藏' : '👁 全部顯示'; }); }
 function vfSetAll(vid, on){ if(!DLG[vid]) return; DLG[vid].lines.forEach((_, k) => { if(on) vfReveal[vid+':'+k] = 1; else delete vfReveal[vid+':'+k]; }); vfRerender(vid); }
 /* ---------------- 我的單語（v3.39） ----------------
@@ -3039,7 +3043,8 @@ async function audioList(){
   (B.mix || []).forEach((_, i) => add(`audio/mx_${i}`));
   (B.vf || []).forEach((v, j) => v.f.forEach((_, k) => add(`audio/vf${j}_${k}`)));
   Object.entries(B.vfx || {}).forEach(([j, m]) => Object.keys(m).forEach(k => add(`audio/vfx${j}_${k}`)));   // v3.51 🗣 造句
-  YT_LIST().forEach(v => (v.items||[]).forEach((it, i) => (it.px||[]).forEach((_, k) => add(`audio/ytx_${v.id}_${i}_${k}`))));   // v3.63 YouTube 聽力造句
+  YT_LIST().forEach(v => (v.items||[]).forEach((it, i) => (it.px||[]).forEach((_, k) => add(`audio/ytx_${v.id}_${i}_${k}`))));
+  ((B.youtube && B.youtube.vf) || []).forEach((v, n) => (v.f||[]).forEach((_, k) => add(`audio/ytvf${n}_${k}`)));   // v3.64 YouTube 單字變化表   // v3.63 YouTube 聽力造句
   myAudioIds().forEach(add);   // 我的單語：已配好的自然語音（mine.js）
   Object.entries(window.RP || {}).forEach(([did, m]) => Object.entries(m).forEach(([i, v]) => v[1].forEach((_, a) => add(`audio/${did}-r_${i}_${a}`))));
   return [...new Set(L)];
@@ -3521,12 +3526,23 @@ function ytExHTML(d, i){
   const key = d.id+':'+i;
   const lk = ([k, lab]) => { const l = String(k).split('-')[0]; return `<a class="ytexl" href="${DRILL[k] ? '#/g/'+esc(k) : '#/l/'+esc(l)}">第${esc(l)}課 ${esc(k)}・${ytFuri(lab)} ›</a>`; };
   return `<details class="ytex" data-ytex="${key}"${EXO[key]?' open':''}><summary>📖 詳細解說</summary><div class="ytexb">
-    ${(x.w||[]).length ? `<h4>① 單字拆解</h4><div class="ytexw">${x.w.map(([w, p, m]) => `<div class="ytexr"><div class="ytexj">${ytFuri(w)}<span class="ytexp">${ytFuri(p)}</span></div><div class="ytexm">${ytFuri(m)}</div></div>`).join('')}</div>` : ''}
+    ${(x.w||[]).length ? `<h4>① 單字拆解</h4><div class="ytexw">${x.w.map(([w, p, m, vf]) => `<div class="ytexr"><div class="ytexj">${ytFuri(w)}<span class="ytexp">${ytFuri(p)}</span></div><div class="ytexm">${ytFuri(m)}</div>${vf ? ytVfHTML(vf, key, d, i) : ''}</div>`).join('')}</div>` : ''}
     ${(x.p||[]).length ? `<h4>② 助詞</h4>${x.p.map(([p, r]) => `<div class="ytexpt"><b>${ytFuri(p)}</b>${ytFuri(r)}</div>`).join('')}` : ''}
     ${(x.s||[]).length ? `<h4>③ 文法・變化步驟</h4><ol class="ytexs">${x.s.map(t => `<li>${ytFuri(t)}</li>`).join('')}</ol>` : ''}
     ${x.m ? `<h4>④ 意思和語感</h4><p class="ytexn">${ytFuri(x.m)}</p>` : ''}
     ${(x.L||[]).length ? `<h4>⑤ 課本連結（文化初級）</h4><div class="ytexls">${x.L.map(lk).join('')}</div>` : ''}
   </div></details>`;
+}
+/* v3.64 單字變化表（平時收合，點了展開；每一形都有自然語音）：共用單語頁的動詞變化元件 vfDetailsHTML */
+const VFO = {};   // 展開狀態（記憶體）
+function ytVfHTML(ref, key, d, i){
+  const v = ((B.youtube && B.youtube.vf) || [])[ref.v]; if(!v) return '';
+  const vid = v.vf != null ? 'vf'+v.vf : 'ytvf'+ref.v, yk = key+'|'+vid;
+  if(!DLG[vid]){ ensureVf().then(() => { if(DLG[vid]) rerenderLine(d, i, {}); }).catch(() => {}); return `<div class="small mute ytvfwait">🔤 變化表載入中…</div>`; }
+  if(v.m) DLG[vid].lines.forEach((ln, k) => { if(!ln.m && v.m[k]) ln.m = v.m[k]; });   // 單語頁共用的那組也補上中文意思
+  const adj = v.g === 'iA', glab = adj ? 'い形容詞' : (VF_GL[v.g] || v.g);
+  return vfDetailsHTML(vid, glab, {cls:'ytvfd', hit:ref.hit, yk, open:!!VFO[yk], adj,
+    note: v.note ? `<div class="ytvfnote">💡 ${ytFuri(v.note)}</div>` : ''});
 }
 window.ytxRowHTML = function(d, k){
   const ln = d.lines[k], key = d.id+':'+k, lv = (reveal[key]||0);
@@ -3546,7 +3562,7 @@ function ytPxHTML(d, i){
   </div></details>`;
 }
 document.addEventListener('toggle', e => { const t = e.target; if(!t || !t.matches) return;
-  if(t.matches('details.ytex')) EXO[t.dataset.ytex] = t.open; else if(t.matches('details.ytpx')) PXO[t.dataset.ytpx] = t.open; }, true);
+  if(t.matches('details.ytex')) EXO[t.dataset.ytex] = t.open; else if(t.matches('details.ytpx')) PXO[t.dataset.ytpx] = t.open; else if(t.matches('details.ytvfd')) VFO[t.dataset.yk] = t.open; }, true);
 function marksBarHTML(d){
   const ks = marksOf(d); if(!ks.length) return `<div class="ytmarks empty small mute" data-ytmarks="${d.id}">🏷 在句子上按 🏷 可以記下「練習到這裡」的時間，可以記很多個。</div>`;
   const lt = ks.slice().sort((a, b) => (BM.items[b].t||0) - (BM.items[a].t||0))[0];

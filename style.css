@@ -1302,3 +1302,15 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
 .ytdock.off .ytframe,.ytdock.off .ytdbar .seg,.ytdock.off .ytdbar .btn{display:none}
 .ytdock.off .ytdbar{background:#fff7e6;color:#5a4300}
 @media (max-width:560px){ .ytpx{margin-left:6px} .ytxbt .ibtn.s{min-width:28px;height:28px;padding:0 2px} }
+/* v3.64 YouTube 單字拆解裡的動詞／形容詞變化表（共用單語頁 .vfd 樣式） */
+.ytexr .vfd.ytvfd{margin:6px 0 2px;font-size:14px}
+.ytexr .vfd.ytvfd>summary{font-size:13px}
+.ytvfnote{margin:4px 0 6px;padding:4px 8px;background:#fffaf0;border-radius:6px;color:#5b4b14;font-size:13px;line-height:1.7}
+.vfrow.vfhit{background:#fff4d6;box-shadow:inset 3px 0 0 var(--gold)}
+.vfhitt{display:inline-block;margin-left:4px;font-size:10.5px;color:#7a5a00;background:#f6e2a8;border-radius:6px;padding:0 5px;white-space:nowrap}
+.vfm{display:block;font-size:12.5px;color:#444}
+.ytvfwait{margin:4px 0}
+.ytvfd .vflab{display:block}
+.ytvfd .vflab .vfq{display:inline-grid;width:24px;height:24px;min-width:0;font-size:12px;vertical-align:middle;margin-right:3px}
+.ytvfd .vfhitt{display:table;margin:3px 0 0}
+@media (max-width:560px){ .ytvfd .vfrow{grid-template-columns:minmax(0,8em) minmax(0,1fr) auto;gap:6px;padding:5px 6px} }
