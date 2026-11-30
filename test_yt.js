@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// v3.61 YouTube 逐句聽力：資料完整性（時間、振り仮名、中文）＋載入順序＋不轉存影音
+// v3.61／v3.63 YouTube 逐句聽力：資料完整性（含詳細解說、聽力造句與音檔）（時間、振り仮名、中文）＋載入順序＋不轉存影音
 const fs = require('fs'); const assert = require('assert');
 global.window = {}; eval(fs.readFileSync(__dirname + '/yt-data.js', 'utf8'));
 const Y = window.BOOK.youtube, app = fs.readFileSync(__dirname + '/app.js', 'utf8');
@@ -55,4 +55,26 @@ t('YouTube sentences: たい / い are not standalone words', () => {
     assert.ok(!jas.includes('い'), it.id + ' standalone い: ' + jas.join(','));
   }));
 });
+// v3.63 📖 詳細解說＋🗣 聽力造句
+const BARE = f => f.replace(/[0-9０-９]*[一-龯々〆ヵヶ]+[ぁ-ゖー]*[0-9０-９]*《[^》]*》/g, '');
+Y.videos.forEach(v => {
+  t(`${v.id}: every sentence has a detailed explanation`, () => v.items.forEach(it => {
+    const x = it.ex; assert.ok(x && x.w.length >= 2 && x.s.length >= 2 && x.m && x.L.length >= 1, it.id);
+    x.w.forEach(w => assert.ok(!KJ.test(BARE(w[0])), `${it.id} word without reading: ${w[0]}`));
+    x.L.forEach(l => assert.ok(/^\d+-\d+$/.test(l[0]) && +l[0].split('-')[0] >= 1 && +l[0].split('-')[0] <= 18, it.id + ' lesson link ' + l[0]));
+  }));
+  t(`${v.id}: 3–4 practice sentences each, furigana/kana/zh OK`, () => v.items.forEach((it, i) => {
+    assert.ok(it.px && it.px.length >= 3 && it.px.length <= 4, it.id);
+    it.px.forEach((p, k) => {
+      assert.ok(!KJ.test(BARE(p.furi)), `${it.id}/${k} kanji without reading: ${p.furi}`);
+      assert.strictEqual(p.furi.replace(/《[^》]*》/g, '').replace(/[【】]/g, ''), p.ja, `${it.id}/${k}`);
+      assert.ok(/【[^】]+】/.test(p.furi), `${it.id}/${k} no 【】 key point`);
+      assert.ok(p.kana && !KJ.test(p.kana) && p.zh, `${it.id}/${k}`);
+      if(/[嗎？]$/.test(p.zh) && !/[か]。$/.test(p.ja)) assert.fail(`${it.id}/${k} question should end with か。: ${p.ja}`);
+      ['', '_s'].forEach(sx => { const f = `${__dirname}/audio/ytx_${v.id}_${i}_${k}${sx}.mp3`; assert.ok(fs.existsSync(f) && fs.statSync(f).size > 3000, 'missing audio ' + f); });
+    });
+  }));
+});
+t('practice audio is in the offline download list', () => assert.ok(/add\(`audio\/ytx_\$\{v\.id\}_\$\{i\}_\$\{k\}`\)/.test(app)));
+t('offline video panel hides the black frame', () => assert.ok(/ytdock\$\{isOff\(\)\?' off':''\}/.test(app) && /\.ytdock\.off \.ytframe/.test(fs.readFileSync(__dirname + '/style.css', 'utf8'))));
 console.log(n + ' tests passed');

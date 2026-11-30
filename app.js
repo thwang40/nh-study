@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.62';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.63';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -146,6 +146,10 @@ function registerYt(){
   YT_LIST().forEach(v => {
     DLG['yt_'+v.id] = {id:'yt_'+v.id, l:'yt', yt:v, tts:false, title:v.title, scene:'', sp:{A:{name:'♪', voice:'f'}},
       lines:(v.items||[]).map(it => ({s:'A', ja:it.ja, furi:it.furi||'', kana:it.kana||'', zh:it.zh||'', note:it.note||'', say:it.ja, st:+it.start, en:+it.end, g:[], v:[]}))};
+    /* v3.63 🗣 聽力造句：每句一組 DLG ytx_<影片id>_<句>，音檔 audio/ytx_<影片id>_<句>_<k>.mp3（VOICEVOX，1x＋_s 慢速） */
+    (v.items||[]).forEach((it, i) => { if(!(it.px||[]).length) return; const id = `ytx_${v.id}_${i}`;
+      DLG[id] = {id, l:'yt', ytx:v, ytSrc:i, tts:false, title:v.title+' 造句', scene:'', sp:{A:{name:'女', voice:'f'}, B:{name:'男', voice:'m'}},
+        lines:it.px.map(p => ({s: p.v === 'm' ? 'B' : 'A', ja:p.ja, furi:p.furi||'', kana:p.kana||'', zh:p.zh||'', say:p.ja, g:[], v:[]}))}; });
   });
 }
 registerYt();
@@ -294,10 +298,11 @@ function myWordAu(it){
   const r = (it && it.ref) || ''; let m;
   if((m = r.match(/^v:(.+)$/)) && VOCAB_IX[m[1]] != null) return `audio/w_${VOCAB_IX[m[1]]}`;
   if((m = r.match(/^t:(\d+):(\d+)$/)) && DLG['t'+m[1]] && DLG['t'+m[1]].lines[+m[2]]) return `audio/t${m[1]}_${m[2]}`;
+  if((m = r.match(/^y:(ytx_[^:]+):(\d+)$/)) && DLG[m[1]] && DLG[m[1]].lines[+m[2]]) return `audio/${m[1]}_${m[2]}`;   // v3.63 YouTube 造句
   return '';
 }
 function myRefInfo(kind, a, b){
-  if(kind === 'y'){ const Y = DLG[a], ln = Y && Y.yt && Y.lines[+b]; if(!ln) return null; const ja = myStrip(ln.ja).replace(/\s+/g, ''), kana = myStrip(ln.kana).replace(/\s+/g, '') || ja; return {ref:`y:${a}:${+b}`, ja: ja === kana ? '' : ja, kana, zh: ln.zh || '', l:'yt', pos:'ex'}; }
+  if(kind === 'y'){ const Y = DLG[a], ln = Y && (Y.yt || Y.ytx) && Y.lines[+b]; if(!ln) return null; const ja = myStrip(ln.ja).replace(/\s+/g, ''), kana = myStrip(ln.kana).replace(/\s+/g, '') || ja; return {ref:`y:${a}:${+b}`, ja: ja === kana ? '' : ja, kana, zh: ln.zh || '', l:'yt', pos:'ex'}; }
   if(kind === 'v'){ const v = B.vocab[a]; if(!v) return null; const kana = v.r || a; return {ref:'v:'+a, ja: a === kana ? '' : a, kana, zh: v.zh || '', l: v.l}; }
   const T = DLG['t'+a], ln = T && T.lines[+b]; if(!ln) return null;
   const ja = myStrip(ln.ja), kana = myStrip(ln.kana) || ja;
@@ -324,6 +329,7 @@ function jwMineHit(ja, kana, sentKey, items){
   const hits = ids.filter(id => {
     const it = items[id]; if(!jwSrcOn(it, sentKey)) return false;
     const ija = myStrip(it.ja||''), ik = myStrip(it.kana||'') || ija;
+    if(it.pos === 'ex' || /^y:/.test(it.ref||'')) return false;   // v3.63 整句加入的（YouTube 句子／造句）不要用開頭比對標到單字上
     if(ija && (ija === ja || ja.startsWith(ija) || ija.startsWith(ja))) return true;
     if(stem(ija) && stem(ija) === stem(ja)) return true;
     if(ik && (ik === kana || (kana && (kana.startsWith(ik) || ik.startsWith(kana))))) return true;
@@ -550,7 +556,7 @@ function jwTogglePick(key){
   if(JW_PICK){ const row = jwPickHost(JW_PICK); if(row) row.scrollIntoView({block:'nearest'}); }
 }
 
-function mySrcLabel(key){ const x = bmLine(key); return x ? (x.d.yt ? `▶ YouTube ${bmLabel(key)}` : `第${x.d.l}課 ${bmLabel(key)}`) : key; }
+function mySrcLabel(key){ const x = bmLine(key); return x ? (x.d.yt || x.d.ytx ? `▶ YouTube ${bmLabel(key)}` : `第${x.d.l}課 ${bmLabel(key)}`) : key; }
 function myLessons(it){ const s = new Set(); mySrcKeys(it).forEach(k => { const x = bmLine(k); if(x) s.add(x.d.l); }); if(/^y:/.test(it.ref||'')) s.add('yt');
   const m = String(it.ref||'').match(/^t:(\d+):/); if(m) s.add(+m[1]); const v = /^v:/.test(it.ref||'') && B.vocab[it.ref.slice(2)]; if(v && typeof v.l === 'number') s.add(v.l); return [...s]; }
 function myStarHTML(kind, a, b, key, mode){
@@ -688,11 +694,12 @@ function bmTime(ts){
 }
 function bmLine(key){ const j = key.lastIndexOf(':'), d = DLG[key.slice(0, j)], i = +key.slice(j+1); return (d && d.lines && d.lines[i]) ? {d, i, ln: d.lines[i]} : null; }
 function bmOk(d){ return !!(d && ((typeof d.l === 'number' && LESSON[d.l]) || d.yt) && !d.mine && !d.mix && !d.vf); }
-function bmHref(d){ return d.yt ? `#/yt/${d.yt.id}` : d.tango || d.tangoEx ? `#/t/${d.l}` : d.drill ? `#/g/${d.drill}` : `#/d/${d.id}`; }
+function bmHref(d){ return d.yt || d.ytx ? `#/yt/${(d.yt || d.ytx).id}` : d.tango || d.tangoEx ? `#/t/${d.l}` : d.drill ? `#/g/${d.drill}` : `#/d/${d.id}`; }
 function bmOrder(key){
   const x = bmLine(key); if(!x) return 1e12;
   const {d, i, ln} = x;
-  if(d.yt) return i;
+  if(d.yt) return i*10;
+  if(d.ytx) return d.ytSrc*10 + 1 + i;
   if(d.tango) return i*100;                       // 單語：第 i 個字，後面接它的例句
   if(d.tangoEx){ const T = DLG['t'+d.l], wi = T ? T.lines.findIndex(l => l.no === ln.w) : -1; return (wi>=0 ? wi : 999)*100 + (ln.ex||0); }
   const fl = (FLOW[d.l]||[]), ord = fl.filter(x => x.drill||isText(x)).concat(fl.filter(x => !x.drill && !isText(x)));
@@ -702,6 +709,7 @@ function bmLabel(key){
   const x = bmLine(key); if(!x) return key;
   const {d, i, ln} = x, no = lineNo(d, i);
   if(d.yt) return `${d.yt.title}・第${i+1}句・${ytClockOf(ln.st)}`;
+  if(d.ytx) return `${d.ytx.title}・第${d.ytSrc+1}句 造句${i+1}`;
   if(d.tango) return (ln.kind==='expr' ? 'いろいろな表現 ' : '單語 ') + (no.lab||'');
   if(d.tangoEx) return '單語例句 ' + (no.lab||'');
   if(d.drill) return `文型 ${d.drill}・${no.lab}`;
@@ -1784,7 +1792,7 @@ function furiTapHTML(src){
       const rest2 = (tai && !jwAfterTe(okuri) && !jwAfterTe(stem)) ? 'ます' : (tai ? '' : rest);
       const lem = jwLemma(stem, m[3] + okuri, rest2);
       const surf = m[2] + okuri + tai;
-      out += jwWrap(lem.ja, lem.kana, `<ruby>${esc(m[2])}<rt>${esc(m[3])}</rt></ruby>${esc(okuri)}${esc(tai)}`, {surf: surf !== lem.ja ? surf : ''});
+      out += jwWrap(lem.ja, lem.kana, `<ruby>${esc(m[2])}<rt>${esc(m[3])}</rt></ruby>${esc(okuri)}${taiM && taiM[2] ? `<span class="tw">${esc(tai)}</span>` : esc(tai)}`, {surf: surf !== lem.ja ? surf : ''});
       const peeled = (!tai && rest && src.slice(lastPos).startsWith(rest)) ? rest : '';
       if(peeled){ out += plainHiraHTML(peeled, jwAfterTe(okuri)); lastPos += peeled.length; }
       last = lastPos;
@@ -2158,7 +2166,7 @@ function drillNo(ln){
   if(t[0]==='※') return {pre:'', lab:'※參考'+(t.slice(1).trim()?' '+t.slice(1).trim():'')};
   return null;
 }
-function lineNo(d, i){ const ln = d.lines[i]; if(d.yt) return {pre:'', lab:`第${i+1}句 ${ytClockOf(ln.st)}–${ytClockOf(ln.en)}`}; if(d.mine) return d.myEx ? {pre:'例句', lab:`第${i+1}句`} : d.myForms ? {pre:'動詞變化', lab: ln.lab||''} : {pre:'我的單語', lab: ln.kana||''}; if(d.tangoEx) return {pre:'例句', lab: (ln.w&&ln.ex) ? `${ln.w}-${ln.ex}` : `第${i+1}句`}; if(d.tango) return {pre: ln.kind==='expr' ? 'いろいろな表現' : '單語', lab: ln.lab || String(ln.no||i+1)}; if(ln.lab) return {pre:'', lab:ln.lab}; if(d.drill){ const r = drillNo(ln); if(r) return r; return {pre:ln.tag||'', lab:`第${i+1}句`}; }
+function lineNo(d, i){ const ln = d.lines[i]; if(d.ytx) return {pre:'造句', lab:`第${d.ytSrc+1}句・造句${i+1}`}; if(d.yt) return {pre:'', lab:`第${i+1}句 ${ytClockOf(ln.st)}–${ytClockOf(ln.en)}`}; if(d.mine) return d.myEx ? {pre:'例句', lab:`第${i+1}句`} : d.myForms ? {pre:'動詞變化', lab: ln.lab||''} : {pre:'我的單語', lab: ln.kana||''}; if(d.tangoEx) return {pre:'例句', lab: (ln.w&&ln.ex) ? `${ln.w}-${ln.ex}` : `第${i+1}句`}; if(d.tango) return {pre: ln.kind==='expr' ? 'いろいろな表現' : '單語', lab: ln.lab || String(ln.no||i+1)}; if(ln.lab) return {pre:'', lab:ln.lab}; if(d.drill){ const r = drillNo(ln); if(r) return r; return {pre:ln.tag||'', lab:`第${i+1}句`}; }
   if(ln.scene) return {pre:'', lab:'課本場景標示'};   // 本文：場景卡片不算句數；其餘一張＝課本一個說話輪次／段落
   return {pre:'', lab:`第${d.lines.slice(0, i+1).filter(l => !l.scene).length}句`}; }
 let PM = null;   // 目前開著的課本頁視窗：{el, mode:'side'|'modal', id, ps, i, zoom, go, zoomTo}
@@ -2252,7 +2260,7 @@ function lineHTML(d, i, opts={}){
   const lv = (reveal[key]||0);
   const inRev = !!S.review[key];
   return `<div class="line${S.unf[key]?' unf':''}${JW_PICK===key?' jw-pick':''}" data-key="${key}">
-    <div class="lhead">${ufHTML(key, ln.scene)}<span class="spk ${ln.cls||ln.s}">${esc(sp.name)}</span><span class="small mute">${d.drill&&!opts.showId?`p.${ln.pg}${lineNo(d,i).pre?' '+esc(lineNo(d,i).pre):''}・`:''}${opts.showId?`${d.yt?'▶ YouTube '+esc(d.yt.title):d.mine?'⭐ 我的單語':d.mix?'🎧 綜合聽力':d.drill?`${d.l?'文型'+d.drill:'入門'} p.${ln.pg}`:d.situ?`場合使用（課外）第${d.l}課${d.src.label}`:d.src?`第${d.l}課${d.src.label} p.${d.src.page}`:d.id}・`:''}${esc(lineNo(d,i).lab)}</span>
+    <div class="lhead">${ufHTML(key, ln.scene)}<span class="spk ${ln.cls||ln.s}">${esc(sp.name)}</span><span class="small mute">${d.drill&&!opts.showId?`p.${ln.pg}${lineNo(d,i).pre?' '+esc(lineNo(d,i).pre):''}・`:''}${opts.showId?`${d.ytx?'▶ YouTube 造句 '+esc(d.ytx.title):d.yt?'▶ YouTube '+esc(d.yt.title):d.mine?'⭐ 我的單語':d.mix?'🎧 綜合聽力':d.drill?`${d.l?'文型'+d.drill:'入門'} p.${ln.pg}`:d.situ?`場合使用（課外）第${d.l}課${d.src.label}`:d.src?`第${d.l}課${d.src.label} p.${d.src.page}`:d.id}・`:''}${esc(lineNo(d,i).lab)}</span>
       <div class="lbtns"><button class="ibtn" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="播放這句">🔊</button><button class="ibtn" data-act="rep" data-d="${d.id}" data-i="${i}" aria-label="重複三次">🔁</button>${jwPickBtn(key, lv>=1)}</div></div>
     ${S.listenFirst&&lv>=1?`<div class="lrv" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv===1?'顯示中文':'隱藏'}">`:''}${lv>=1?`<div class="ja">${jaHTML(ln)}</div>${S.showKana?`<div class="kana">${esc(ln.kana)}</div>`:''}`:`<button class="hiddenText" data-act="rv" data-k="${key}">👂 先聽聽看… 點這裡顯示日文</button>`}
     ${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}${S.listenFirst&&lv>=1?'</div>':''}
@@ -2380,7 +2388,7 @@ function rerenderLine(d, i, opts){
   const hiddenAgain = S.listenFirst && !(reveal[key]||0);
   if(hiddenAgain && JW_PICK === key) JW_PICK = '';
   if(el.classList.contains('srow')){   // 本文／文型／實用會話: panel is a sibling of the row, keep it
-    const tmp = document.createElement('div'); tmp.innerHTML = el.classList.contains('drow') ? drillRowHTML(d, i) : el.classList.contains('ytrow') ? ytRowHTML(d, i) : el.classList.contains('mysrow') ? mySrcRowHTML(d, i) : el.classList.contains('exrow') ? tangoExRowHTML(d, i) : el.classList.contains('myrow') ? myRowHTML(d, i) : el.classList.contains('trow') ? tangoRowHTML(d, i) : rowHTML(d, i);
+    const tmp = document.createElement('div'); tmp.innerHTML = el.classList.contains('drow') ? drillRowHTML(d, i) : el.classList.contains('ytrow') ? ytRowHTML(d, i) : el.classList.contains('ytxrow') ? ytxRowHTML(d, i) : el.classList.contains('mysrow') ? mySrcRowHTML(d, i) : el.classList.contains('exrow') ? tangoExRowHTML(d, i) : el.classList.contains('myrow') ? myRowHTML(d, i) : el.classList.contains('trow') ? tangoRowHTML(d, i) : rowHTML(d, i);
     const nr = tmp.querySelector('.srow');
     if(el.classList.contains('myrow') || el.classList.contains('mysrow')) document.querySelectorAll(`.line[data-key="${key}"]`).forEach((x, n) => { if(n) x.replaceWith(nr.cloneNode(true)); });
     el.replaceWith(nr);
@@ -3031,6 +3039,7 @@ async function audioList(){
   (B.mix || []).forEach((_, i) => add(`audio/mx_${i}`));
   (B.vf || []).forEach((v, j) => v.f.forEach((_, k) => add(`audio/vf${j}_${k}`)));
   Object.entries(B.vfx || {}).forEach(([j, m]) => Object.keys(m).forEach(k => add(`audio/vfx${j}_${k}`)));   // v3.51 🗣 造句
+  YT_LIST().forEach(v => (v.items||[]).forEach((it, i) => (it.px||[]).forEach((_, k) => add(`audio/ytx_${v.id}_${i}_${k}`))));   // v3.63 YouTube 聽力造句
   myAudioIds().forEach(add);   // 我的單語：已配好的自然語音（mine.js）
   Object.entries(window.RP || {}).forEach(([did, m]) => Object.entries(m).forEach(([i, v]) => v[1].forEach((_, a) => add(`audio/${did}-r_${i}_${a}`))));
   return [...new Set(L)];
@@ -3450,7 +3459,7 @@ function paintRows(){
 /* ---------- 影片面板（S／M／L、倒退 1s／2s、隱藏）：黏在頁面上方，不是全螢幕 ---------- */
 function offMsg(){ return '📴 離線中：影片要連網才能播放。句子文字、假名、中文、複習、我的單語、🏷 註記都可以離線使用；連上網路後再按 ▶。'; }
 function dockHTML(v){
-  return `<div id="ytDock" class="ytdock" data-v="${esc(v.id)}">
+  return `<div id="ytDock" class="ytdock${isOff()?' off':''}" data-v="${esc(v.id)}">
     <div class="ytdbar"><span class="ytdt">▶ ${esc(v.title)}</span>
       <span class="seg ytsz" role="group" aria-label="影片大小">${['S','M','L'].map(z => `<button type="button" data-act="ytsize" data-z="${z}" class="${PREF.size===z?'on':''}" aria-label="影片${z==='S'?'小':z==='M'?'中':'大'}">${z}</button>`).join('')}</span>
       <span class="seg ytbk" role="group" aria-label="倒退秒數"><span class="ytbkl">倒退</span>${[1,2].map(n => `<button type="button" data-act="ytbackn" data-n="${n}" class="${PREF.back===n?'on':''}" title="每次倒退 ${n} 秒">${n}s</button>`).join('')}</span>
@@ -3482,6 +3491,8 @@ function paintDock(){
 function dockNote(msg){ const n = document.querySelector('[data-ytnote]'); if(!n) return; n.textContent = msg || ''; n.classList.toggle('hidden', !msg); }
 function netChange(){
   dockNote(isOff() ? offMsg() : '');
+  const dk = document.getElementById('ytDock'); if(dk) dk.classList.toggle('off', isOff());
+  if(!isOff() && dk && !YTS.player){ const v = vidOf(dk.dataset.v); if(v) ensurePlayer(v.videoId).catch(() => {}); }
   const b = document.querySelector('.ytoffbar'); if(b) b.classList.toggle('hidden', !isOff());
 }
 window.addEventListener('online', netChange); window.addEventListener('offline', netChange);
@@ -3491,15 +3502,51 @@ function marksOf(d){ return (d.lines||[]).map((_, i) => d.id+':'+i).filter(k => 
 window.ytRowHTML = function(d, i){
   const ln = d.lines[i], key = d.id+':'+i, lv = (reveal[key]||0), v = d.yt, mk = BM.items[key];
   const body = lv>=1 ? `<div class="ja">${jaHTML(ln)}</div>${S.showKana&&ln.kana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>${ln.note?`<div class="ytnt small">💡 ${esc(ln.note)}</div>`:''}`:''}` : maskHTML(ln.ja);
+  const exh = lv>=2 ? ytExHTML(d, i) : '';
   const on = YTS.key === key && !!YTS.done, pz = on && YTS.paused, lo = YTS.loop === key;
   return `<div class="line srow ytrow${S.unf[key]?' unf':''}${JW_PICK===key?' jw-pick':''}${pz?' ytpaused':''}" data-key="${key}">
     <div class="ythead">${ufHTML(key)}<button type="button" class="ytpb${on&&!pz?' on':''}" data-act="ytplay" data-d="${d.id}" data-i="${i}" aria-label="${on&&!pz?'暫停這一句':'播放這一句'}" title="${on&&!pz?'暫停這一句':'播放這一句'}">${on&&!pz?'⏸':'▶'}</button><b class="ytno">${i+1}</b><span class="yttag">句子</span><span class="yttag yy">YouTube</span><a class="yttime" href="${esc(ytUrl(v.videoId, ln.st))}" target="_blank" rel="noopener" title="在 YouTube App 從 ${ytClockOf(ln.st)} 開始播放">${ytClockOf(ln.st)}–${ytClockOf(ln.en)}</a><a class="ytopen" href="${esc(ytUrl(v.videoId, ln.st))}" target="_blank" rel="noopener">在 YouTube App 開啟 ↗</a></div>
     <div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div>
     <div class="ytctl">${speedSegHTML()}<span class="ytbtns"><button type="button" class="ibtn s" data-act="play" data-d="${d.id}" data-i="${i}" aria-label="從頭再播一次" title="從頭再播一次">⟲</button><button type="button" class="ibtn s ytbk1" data-act="ytback" data-d="${d.id}" data-i="${i}" aria-label="倒退 ${PREF.back} 秒" title="倒退 ${PREF.back} 秒">−${PREF.back}s</button><button type="button" class="ibtn s${lo?' on':''}" data-act="ytloop" data-d="${d.id}" data-i="${i}" aria-pressed="${lo}" aria-label="循環這一句" title="循環這一句（再按一次停止）">🔁</button>${myStarHTML('y', d.id, i, key, 'ico')}${jwPickBtn(key, lv>=1)}${bmBtn(d, i)}</span></div>
+    ${exh}
     ${jwHintHTML(key)}
     ${mk ? `<div class="ytupto">🏷 練習到這裡・${esc(bmTime(mk.t))}</div>` : ''}
   </div><div class="srcbox sx" id="src-${key.replace(':','_')}" data-for="${key}"></div>`;
 };
+/* ---------- v3.63 📖 詳細解說（句子點到第二次＝看中文時才出現，可收合）＋ 🗣 聽力造句 ---------- */
+const EXO = {}, PXO = {};   // 展開狀態只放記憶體（重畫那一列時保持）
+const ytFuri = t => furiHTML(String(t||'').replace(/([一-龯々〆ヵヶ]+)([ぁ-ゖ]+)《([^》]+)》/g, (m, k, ok, r) => r.length > ok.length && r.endsWith(ok) ? `${k}《${r.slice(0, -ok.length)}》${ok}` : m));
+function ytExHTML(d, i){
+  const it = (d.yt.items||[])[i] || {}, x = it.ex; if(!x) return '';
+  const key = d.id+':'+i;
+  const lk = ([k, lab]) => { const l = String(k).split('-')[0]; return `<a class="ytexl" href="${DRILL[k] ? '#/g/'+esc(k) : '#/l/'+esc(l)}">第${esc(l)}課 ${esc(k)}・${ytFuri(lab)} ›</a>`; };
+  return `<details class="ytex" data-ytex="${key}"${EXO[key]?' open':''}><summary>📖 詳細解說</summary><div class="ytexb">
+    ${(x.w||[]).length ? `<h4>① 單字拆解</h4><div class="ytexw">${x.w.map(([w, p, m]) => `<div class="ytexr"><div class="ytexj">${ytFuri(w)}<span class="ytexp">${ytFuri(p)}</span></div><div class="ytexm">${ytFuri(m)}</div></div>`).join('')}</div>` : ''}
+    ${(x.p||[]).length ? `<h4>② 助詞</h4>${x.p.map(([p, r]) => `<div class="ytexpt"><b>${ytFuri(p)}</b>${ytFuri(r)}</div>`).join('')}` : ''}
+    ${(x.s||[]).length ? `<h4>③ 文法・變化步驟</h4><ol class="ytexs">${x.s.map(t => `<li>${ytFuri(t)}</li>`).join('')}</ol>` : ''}
+    ${x.m ? `<h4>④ 意思和語感</h4><p class="ytexn">${ytFuri(x.m)}</p>` : ''}
+    ${(x.L||[]).length ? `<h4>⑤ 課本連結（文化初級）</h4><div class="ytexls">${x.L.map(lk).join('')}</div>` : ''}
+  </div></details>`;
+}
+window.ytxRowHTML = function(d, k){
+  const ln = d.lines[k], key = d.id+':'+k, lv = (reveal[key]||0);
+  const body = lv>=1 ? `<div class="ja">${jaHTML(ln)}</div>${S.showKana&&ln.kana?`<div class="kana">${esc(ln.kana)}</div>`:''}${lv>=2?`<div class="zh">${esc(ln.zh)}</div>`:''}` : maskHTML(ln.ja);
+  return `<div class="line srow ytxrow${S.unf[key]?' unf':''}${JW_PICK===key?' jw-pick':''}" data-key="${key}">
+    <div class="ytxh">${ufHTML(key)}<b class="ytxno">${k+1}</b><span class="yttag">${ln.s==='B'?'男聲':'女聲'}</span><span class="ytxbt"><button type="button" class="ibtn s" data-act="play" data-d="${d.id}" data-i="${k}" aria-label="播放" title="播放（再按一次從頭）">▶</button><button type="button" class="ibtn s" data-act="rep" data-d="${d.id}" data-i="${k}" aria-label="重複三次" title="重複三次">🔁</button>${myStarHTML('y', d.id, k, key, 'ico')}${jwPickBtn(key, lv>=1)}</span></div>
+    <div class="stext${lv?'':' masked'}" data-act="rv" data-k="${key}" role="button" tabindex="0" aria-label="${lv>=2?'再點一次隱藏':lv?'顯示中文':'顯示日文'}">${body}</div>
+    ${jwHintHTML(key)}
+  </div><div class="srcbox sx" id="src-${key.replace(':','_')}" data-for="${key}"></div>`;
+};
+function ytPxHTML(d, i){
+  const x = DLG[`ytx_${d.yt.id}_${i}`]; if(!x) return '';
+  return `<details class="ytpx" data-ytpx="${x.id}"${PXO[x.id]?' open':''}><summary>🗣 聽力造句（${x.lines.length}）<span class="small mute">用這一句的文法換個說法・自然語音・可離線</span></summary><div class="ytpxb">
+    <div class="ytpxbar">${speedSegHTML()}<button type="button" class="btn sm" data-act="dall" data-d="${x.id}">▶ 全部播放</button></div>
+    <div class="small mute ytpxh">先聽，點灰條看日文＋假名，再點一次看中文；【紅字】是這一句的重點。</div>
+    ${x.lines.map((_, k) => ytxRowHTML(x, k)).join('')}
+  </div></details>`;
+}
+document.addEventListener('toggle', e => { const t = e.target; if(!t || !t.matches) return;
+  if(t.matches('details.ytex')) EXO[t.dataset.ytex] = t.open; else if(t.matches('details.ytpx')) PXO[t.dataset.ytpx] = t.open; }, true);
 function marksBarHTML(d){
   const ks = marksOf(d); if(!ks.length) return `<div class="ytmarks empty small mute" data-ytmarks="${d.id}">🏷 在句子上按 🏷 可以記下「練習到這裡」的時間，可以記很多個。</div>`;
   const lt = ks.slice().sort((a, b) => (BM.items[b].t||0) - (BM.items[a].t||0))[0];
@@ -3534,11 +3581,10 @@ function viewYtVideo(id){
   <h1 class="yth1">${furiHTML(v.furi||v.title)}<span class="small mute">（${esc(v.zh||'')}）</span></h1>
   <div class="small mute ytmeta">${esc(v.artist||'')}${v.credit?`・${esc(v.credit)}`:''}・頻道 ${esc(v.channel||'')}・${ytClockOf(v.duration)}・${d.lines.length} 句・<a href="${esc(ytUrl(v.videoId, 0))}" target="_blank" rel="noopener">在 YouTube App 開啟整支影片 ↗</a></div>
   <p class="small mute">${esc(v.blurb||'')}</p>
-  ${offBar()}
   ${marksBarHTML(d)}
   ${playerHTML()}
   <div class="small mute ythelp">按 ▶ 播這一句（播完自動停，再按 ⏸ 暫停）；⟲ 從頭再播；−1s 倒退；🔁 一直重複這一句；☆ 把這一句加進我的單語；先點開句子再按「＋字」可以只加一個單字；🏷 記下練習到這裡；左邊「複習」打勾加入複習清單。</div>
-  <div class="lines ytlines" data-blk>${blkBtn(false)}${d.lines.map((_, i) => ytRowHTML(d, i)).join('')}</div>
+  <div class="lines ytlines" data-blk>${blkBtn(false)}${d.lines.map((_, i) => ytRowHTML(d, i) + ytPxHTML(d, i)).join('')}</div>
   ${foot()}`;
   ensureDock(d);
   bindPlayer();
