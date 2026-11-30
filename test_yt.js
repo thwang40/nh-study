@@ -107,4 +107,24 @@ t('every verb / い形容詞 in 單字拆解 has a table, and the lyric form is 
   }
 }))));
 t('verb-table audio is in the offline download list', () => assert.ok(/add\(`audio\/ytvf\$\{n\}_\$\{k\}`\)/.test(app)));
+// v3.66 🧩 完整說法拆解（夢は遥かだ、いつの日か幸せを…）
+t('omitted 完整說法 notes are broken down, every example has audio', () => {
+  let cnt = 0;
+  Y.videos.forEach(v => v.items.forEach((it, i) => it.ex.p.forEach(p => {
+    if(/完整說法|省略/.test(p[0] + p[1]) && !/^（沒有助詞）$/.test(p[0])) assert.ok(p[2] && p[2].tb.length >= 3 && p[2].g.length >= 1, `${it.id} ${p[0]} needs a breakdown`);
+    if(!p[2]) return;
+    p[2].tb.forEach(r => assert.ok(!KJ.test(BARE(r[0])), `${it.id} ${r[0]}`));
+    p[2].g.forEach(g => g.s.forEach(x => { cnt++;
+      assert.ok(!KJ.test(BARE(x.furi)) && !KJ.test(x.kana) && x.zh, `${it.id} ${x.furi}`);
+      assert.strictEqual(x.furi.replace(/《[^》]*》/g, ''), x.ja);
+      ['', '_s'].forEach(sx => { const f = `${__dirname}/audio/ytf_${v.id}_${i}_${x.k}${sx}.mp3`; assert.ok(fs.existsSync(f) && fs.statSync(f).size > 1200, 'missing ' + f); });
+    }));
+  })));
+  assert.ok(cnt >= 8);
+});
+t('夢は遥かだ breakdown has the requested lines', () => {
+  const it = Y.videos[0].items[5], F = it.ex.p.find(p => p[2])[2], ja = F.g.flatMap(g => g.s.map(x => x.ja));
+  ['夢は遥かです。', '夢は遥かだ。', '夢遥か', '町は静かだ。', '先生は親切だ。', '遥かな夢'].forEach(x => assert.ok(ja.includes(x), x));
+});
+t('完整說法 audio is in the offline download list', () => assert.ok(/add\(`audio\/ytf_\$\{v\.id\}_\$\{i\}_\$\{k\}`\)/.test(app)));
 console.log(n + ' tests passed');

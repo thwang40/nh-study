@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.65';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.66';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -150,6 +150,9 @@ function registerYt(){
   YT_LIST().forEach(v => {
     DLG['yt_'+v.id] = {id:'yt_'+v.id, l:'yt', yt:v, tts:false, title:v.title, scene:'', sp:{A:{name:'♪', voice:'f'}},
       lines:(v.items||[]).map(it => ({s:'A', ja:it.ja, furi:it.furi||'', kana:it.kana||'', zh:it.zh||'', note:it.note||'', say:it.ja, st:+it.start, en:+it.end, g:[], v:[]}))};
+    /* v3.66 🧩 完整說法拆解的例句：DLG ytf_<影片id>_<句>，lines 的位置＝k，音檔 audio/ytf_<影片id>_<句>_<k>.mp3 */
+    (v.items||[]).forEach((it, i) => { const L = []; ((it.ex||{}).p||[]).forEach(p => { if(p[2]) (p[2].g||[]).forEach(g => (g.s||[]).forEach(x => { L[x.k] = {s: x.k % 2 ? 'B' : 'A', ja:x.ja, furi:x.furi, kana:x.kana, zh:x.zh, say:x.ja, g:[], v:[]}; })); });
+      if(L.length) DLG[`ytf_${v.id}_${i}`] = {id:`ytf_${v.id}_${i}`, l:'yt', ytf:v, ytSrc:i, tts:false, title:v.title+' 完整說法', scene:'', sp:{A:{name:'女', voice:'f'}, B:{name:'男', voice:'m'}}, lines:L}; });
     /* v3.63 🗣 聽力造句：每句一組 DLG ytx_<影片id>_<句>，音檔 audio/ytx_<影片id>_<句>_<k>.mp3（VOICEVOX，1x＋_s 慢速） */
     (v.items||[]).forEach((it, i) => { if(!(it.px||[]).length) return; const id = `ytx_${v.id}_${i}`;
       DLG[id] = {id, l:'yt', ytx:v, ytSrc:i, tts:false, title:v.title+' 造句', scene:'', sp:{A:{name:'女', voice:'f'}, B:{name:'男', voice:'m'}},
@@ -1149,6 +1152,7 @@ function stopAll(){
 function setPlaying(key){
   curPlaying = key;
   document.querySelectorAll('.line.playing,.dline.playing,.vfrow.playing').forEach(e=>e.classList.remove('playing'));
+  document.querySelectorAll('.ytfrow.playing').forEach(e => e.classList.remove('playing')); if(key){ const f = document.querySelector(`.ytfrow[data-key="${key}"]`); if(f) f.classList.add('playing'); }
   if(key){ const r = document.querySelector(`.vfrow[data-key="${key}"]`); if(r){ r.classList.add('playing'); const dt = r.closest('details'); if(dt && !dt.open) dt.open = true; const t = r.getBoundingClientRect().top; if(t > innerHeight-80 || t < 90) r.scrollIntoView({block:'center', behavior:'smooth'}); } }
   document.querySelectorAll('[data-act="dall"]').forEach(b => b.textContent = key && key.startsWith(b.dataset.d+':') ? '⏹ 停止' : '▶ 全部播放');
   if(key){ const el = document.querySelector(`.line[data-key="${key}"]`) || document.querySelector(`.dline[data-key="${key}"]`); const dt = el && el.closest('details'); if(dt && !dt.open) dt.open = true; const card = el && el.closest('.tcard'); if(card){ syncTexChev(card); syncTexAllBtn(); } if(el){ el.classList.add('playing'); if(el.getBoundingClientRect().top > innerHeight-120 || el.getBoundingClientRect().top < 100) el.scrollIntoView({block:'center', behavior:'smooth'}); } }
@@ -3069,7 +3073,8 @@ async function audioList(){
   (B.vf || []).forEach((v, j) => v.f.forEach((_, k) => add(`audio/vf${j}_${k}`)));
   Object.entries(B.vfx || {}).forEach(([j, m]) => Object.keys(m).forEach(k => add(`audio/vfx${j}_${k}`)));   // v3.51 🗣 造句
   YT_LIST().forEach(v => (v.items||[]).forEach((it, i) => (it.px||[]).forEach((_, k) => add(`audio/ytx_${v.id}_${i}_${k}`))));
-  ((B.youtube && B.youtube.vf) || []).forEach((v, n) => (v.f||[]).forEach((_, k) => add(`audio/ytvf${n}_${k}`)));   // v3.64 YouTube 單字變化表   // v3.63 YouTube 聽力造句
+  ((B.youtube && B.youtube.vf) || []).forEach((v, n) => (v.f||[]).forEach((_, k) => add(`audio/ytvf${n}_${k}`)));
+  YT_LIST().forEach(v => (v.items||[]).forEach((_, i) => { const D = DLG[`ytf_${v.id}_${i}`]; if(D) D.lines.forEach((_, k) => add(`audio/ytf_${v.id}_${i}_${k}`)); }));   // v3.66 完整說法例句   // v3.64 YouTube 單字變化表   // v3.63 YouTube 聽力造句
   myAudioIds().forEach(add);   // 我的單語：已配好的自然語音（mine.js）
   Object.entries(window.RP || {}).forEach(([did, m]) => Object.entries(m).forEach(([i, v]) => v[1].forEach((_, a) => add(`audio/${did}-r_${i}_${a}`))));
   return [...new Set(L)];
@@ -3552,10 +3557,22 @@ function ytExHTML(d, i){
   const lk = ([k, lab]) => { const l = String(k).split('-')[0]; return `<a class="ytexl" href="${DRILL[k] ? '#/g/'+esc(k) : '#/l/'+esc(l)}">第${esc(l)}課 ${esc(k)}・${ytFuri(lab)} ›</a>`; };
   return `<details class="ytex" data-ytex="${key}"${EXO[key]?' open':''}><summary>📖 詳細解說</summary><div class="ytexb">
     ${(x.w||[]).length ? `<h4>① 單字拆解</h4><div class="ytexw">${x.w.map(([w, p, m, vf]) => `<div class="ytexr"><div class="ytexj">${ytFuri(w)}<span class="ytexp">${ytFuri(p)}</span></div><div class="ytexm">${ytFuri(m)}</div>${vf ? ytVfHTML(vf, key, d, i) : ''}</div>`).join('')}</div>` : ''}
-    ${(x.p||[]).length ? `<h4>② 助詞</h4>${x.p.map(([p, r]) => `<div class="ytexpt"><b>${ytFuri(p)}</b>${ytFuri(r)}</div>`).join('')}` : ''}
+    ${(x.p||[]).length ? `<h4>② 助詞</h4>${x.p.map(([p, r, full]) => `<div class="ytexpt"><b>${ytFuri(p)}</b>${ytFuri(r)}</div>${full ? ytFullHTML(full, d, i) : ''}`).join('')}` : ''}
     ${(x.s||[]).length ? `<h4>③ 文法・變化步驟</h4><ol class="ytexs">${x.s.map(t => `<li>${ytFuri(t)}</li>`).join('')}</ol>` : ''}
     ${x.m ? `<h4>④ 意思和語感</h4><p class="ytexn">${ytFuri(x.m)}</p>` : ''}
     ${(x.L||[]).length ? `<h4>⑤ 課本連結（文化初級）</h4><div class="ytexls">${x.L.map(lk).join('')}</div>` : ''}
+  </div></details>`;
+}
+/* v3.66 🧩 完整說法拆解（預設展開，可收合）：句型拆解表＋每個日文例句都有 ▶ 自然語音 */
+const FLO = {};
+function ytFullHTML(F, d, i){
+  const did = `ytf_${d.yt.id}_${i}`, D = DLG[did], fk = d.id+':'+i;
+  const row = x => `<div class="ytfrow${curPlaying===did+':'+x.k?' playing':''}" data-key="${did}:${x.k}"><button type="button" class="ibtn s ytfpb" data-act="play" data-d="${did}" data-i="${x.k}" aria-label="播放" title="播放">▶</button><div class="ytfs"><div class="ytfj">${ytFuri(x.furi)}</div><div class="ytfk">${esc(x.kana)}</div><div class="ytfz">${ytFuri(x.zh)}</div></div></div>`;
+  return `<details class="ytfull" data-ytf="${fk}"${FLO[fk] === false ? '' : ' open'}><summary>🧩 ${ytFuri(F.h)}</summary><div class="ytfullb">
+    ${F.intro ? `<p class="ytfi">${ytFuri(F.intro)}</p>` : ''}
+    ${(F.tb||[]).length ? `<div class="ytftb">${F.tb.map(([w, p, m]) => `<div class="ytftr"><span class="ytftw">${ytFuri(w)}</span><span class="ytexp">${ytFuri(p)}</span><span class="ytftm">${ytFuri(m)}</span></div>`).join('')}</div>` : ''}
+    ${(F.g||[]).map(g => `<div class="ytfg"><div class="ytfgh">${ytFuri(g.h)}</div>${(g.s||[]).map(row).join('')}</div>`).join('')}
+    ${D ? `<div class="ytfbar"><button type="button" class="btn sm" data-act="dall" data-d="${did}">▶ 全部播放</button><span class="small mute">速度照上方設定（0.7／0.85／1）</span></div>` : ''}
   </div></details>`;
 }
 /* v3.64 單字變化表（平時收合，點了展開；每一形都有自然語音）：共用單語頁的動詞變化元件 vfDetailsHTML */
@@ -3587,7 +3604,7 @@ function ytPxHTML(d, i){
   </div></details>`;
 }
 document.addEventListener('toggle', e => { const t = e.target; if(!t || !t.matches) return;
-  if(t.matches('details.ytex')) EXO[t.dataset.ytex] = t.open; else if(t.matches('details.ytpx')) PXO[t.dataset.ytpx] = t.open; else if(t.matches('details.ytvfd')) VFO[t.dataset.yk] = t.open; }, true);
+  if(t.matches('details.ytex')) EXO[t.dataset.ytex] = t.open; else if(t.matches('details.ytpx')) PXO[t.dataset.ytpx] = t.open; else if(t.matches('details.ytvfd')) VFO[t.dataset.yk] = t.open; else if(t.matches('details.ytfull')) FLO[t.dataset.ytf] = t.open; }, true);
 function marksBarHTML(d){
   const ks = marksOf(d); if(!ks.length) return `<div class="ytmarks empty small mute" data-ytmarks="${d.id}">🏷 在句子上按 🏷 可以記下「練習到這裡」的時間，可以記很多個。</div>`;
   const lt = ks.slice().sort((a, b) => (BM.items[b].t||0) - (BM.items[a].t||0))[0];
