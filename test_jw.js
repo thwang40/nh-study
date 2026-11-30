@@ -249,5 +249,31 @@ t('YouTube 行きたい／みたい／いたい：たい 和 い 不可單獨成
   assert.ok(!has(c, 'たい') && !has(c, 'いたい') && !has(c, 'い'), jas(c));
 });
 
+
+t('いちばん下《した》在【】裡是一個字，不是 いちばん＋下', () => {
+  const toks = tokens(furiTapHTML('私《わたし》は家族《かぞく》で【いちばん下《した》】です。'));
+  assert.ok(has(toks, 'いちばん下', 'いちばんした'), jas(toks));
+  assert.ok(!has(toks, 'いちばん'), 'should not split off いちばん: ' + jas(toks));
+  assert.ok(!has(toks, '下') && !has(toks, '下', 'した'), jas(toks));
+  const a = tokens(furiTapHTML('本《ほん》は【いちばん下《した》】にあります。'));
+  assert.ok(has(a, 'いちばん下', 'いちばんした'), jas(a));
+  assert.ok(!has(a, 'いちばん'), jas(a));
+  const b = tokens(furiTapHTML('【いちばん下《した》】の弟《おとうと》は五歳《ごさい》です。'));
+  assert.ok(has(b, 'いちばん下', 'いちばんした'), jas(b));
+  assert.ok(has(b, '弟', 'おとうと'), jas(b));
+  assert.ok(!has(b, 'いちばん'), jas(b));
+});
+
+t('jwMineHit：いちばん下 不可標到只寫 いちばん 的字，反向也不行', () => {
+  const under = { a:{ja:'いちばん下', kana:'いちばんした', zh:'最下面', src:{'t11e:87':{t:1,u:1,on:1}}} };
+  assert.strictEqual(jwMineHit('いちばん下','いちばんした','t11e:87', under), 'a');
+  assert.strictEqual(jwMineHit('いちばん','いちばん','t11e:87', under), null);
+  assert.strictEqual(jwMineHit('いちばん','いちばん','t11e:1', under), null);
+  const most = { b:{ja:'いちばん', kana:'いちばん', zh:'最', src:{'t11e:87':{t:1,u:1,on:1}}} };
+  assert.strictEqual(jwMineHit('いちばん','いちばん','t11e:87', most), 'b');
+  assert.strictEqual(jwMineHit('いちばん下','いちばんした','t11e:87', most), null);
+  assert.strictEqual(jwMineHit('いちばん下','いちばんした','', most), null);
+});
+
 if(fail){ console.error('\n' + fail + ' failed / ' + n); process.exit(1); }
 console.log('\n' + n + ' passed');

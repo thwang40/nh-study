@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.64';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.65';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -330,13 +330,21 @@ function jwMineHit(ja, kana, sentKey, items){
   if(byFind) return byFind;
   if(!sentKey) return null;
   const stem = t => { const m = String(t||'').match(/^[一-龯々〆ヵヶ]+/); return m ? m[0] : ''; };
+  /* 出處句裡允許動詞變化對上（行き／行く），但不能用 startsWith：不然 いちばん下 會標到只寫 いちばん 的句子，或反过来。 */
+  const infl = (a, b) => {
+    if(!a || !b) return false;
+    if(a === b) return true;
+    const lo = a.length >= b.length ? a : b, sh = a.length >= b.length ? b : a;
+    if(!lo.startsWith(sh)) return false;
+    return /^(ます|ました|ません|まして|たい|たくない|たかった|ない|なくて|なかった|て|で|た|だ|った|んだ|いて|いで|って|う|よう|れば|られる|れる|そう|すぎる|すぎます|ながら|たり|です|でした)$/.test(lo.slice(sh.length));
+  };
   const hits = ids.filter(id => {
     const it = items[id]; if(!jwSrcOn(it, sentKey)) return false;
     const ija = myStrip(it.ja||''), ik = myStrip(it.kana||'') || ija;
     if(it.pos === 'ex' || /^y:/.test(it.ref||'')) return false;   // v3.63 整句加入的（YouTube 句子／造句）不要用開頭比對標到單字上
-    if(ija && (ija === ja || ja.startsWith(ija) || ija.startsWith(ja))) return true;
-    if(stem(ija) && stem(ija) === stem(ja)) return true;
-    if(ik && (ik === kana || (kana && (kana.startsWith(ik) || ik.startsWith(kana))))) return true;
+    if(ija && infl(ija, ja)) return true;
+    if(stem(ija) && stem(ja) && stem(ija) === stem(ja)) return true;
+    if(ik && infl(ik, kana)) return true;
     return false;
   });
   if(!hits.length) return null;
@@ -571,7 +579,7 @@ function myStarHTML(kind, a, b, key, mode){
   const lab = on ? '已在我的單語（按一下只移除這一句）' : '加入我的單語（連同這一句）';
   const title = hint ? lab + '・' + hint : lab;
   if(ico){
-    const badge = (!on && n) ? n : (on && n > 1 ? n : '');
+    const badge = (!on && n) ? (n + '句') : (on && n > 1 ? (n + '句') : '');
     return `<button type="button" class="ibtn s mystar ico${on?' on':''}" data-act="mystar" data-kind="${kind}" data-a="${esc(String(a))}" data-b="${esc(String(b))}" data-k="${key}" aria-pressed="${on}" aria-label="${lab}${hint?'（'+hint+'）':''}" title="${title}">${on?'★':'☆'}${badge?`<small class="msbad" title="${esc(hint||'')}">${badge}</small>`:''}</button>`;
   }
   return `<button type="button" class="mystar${big?' big':''}${on?' on':''}" data-act="mystar" data-kind="${kind}" data-a="${esc(String(a))}" data-b="${esc(String(b))}" data-k="${key}" aria-pressed="${on}" aria-label="${lab}" title="${title}">${on?'★':'☆'}${big?(on?' 已加入我的單語':' 加入我的單語'):''}${hint?`<small>${hint}</small>`:''}</button>`;
@@ -1770,6 +1778,18 @@ function plainTapHTML(text){
   }
   return out;
 }
+function jwFuriView(src){
+  if(!src) return '';
+  const re = /【([^】]*)】|([0-9０-９]*[一-龯々〆ヵヶ]+[0-9０-９]*)《([^》]*)》/g;
+  let out = '', last = 0, m;
+  while((m = re.exec(src))){
+    out += esc(src.slice(last, m.index));
+    if(m[1] != null) out += jwFuriView(m[1]);
+    else out += `<ruby>${esc(m[2])}<rt>${esc(m[3])}</rt></ruby>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(src.slice(last));
+}
 function furiTapHTML(src){
   if(!src) return '';
   const re = /【([^】]*)】|([0-9０-９]*[一-龯々〆ヵヶ]+[ぁ-ゖー]*[0-9０-９]*)《([^》]*)》/g;
@@ -1777,12 +1797,17 @@ function furiTapHTML(src){
   while((m = re.exec(src))){
     out += plainTapHTML(src.slice(last, m.index));
     if(m[1] != null){
+      /* 【】＝紅字目標。中間沒有助詞的複合詞（いちばん下《した》）整段當一個字；
+         「時間がかかります」這類中間有助詞的，仍切開來點，只是整段套紅。 */
       const inner = furiTapHTML(m[1]);
-      if(inner.indexOf('class="jw"') >= 0) out += `<span class="tw">${inner}</span>`;
-      else {
-        const ja = m[1].replace(/《[^》]*》/g,'').replace(/【|】/g,'');
-        out += jwWrap(ja, ja, `<span class="tw">${inner}</span>`);
-      }
+      const nJw = (inner.match(/class="jw"/g) || []).length;
+      const ja = m[1].replace(/《[^》]*》/g,'').replace(/【|】/g,'');
+      const kana = (m[1].replace(/[0-9０-９]*[一-龯々〆ヵヶ]+[ぁ-ゖー]*[0-9０-９]*《([^》]*)》/g, '$1').replace(/《[^》]*》/g,'').replace(/【|】/g,'')) || ja;
+      const parts = [];
+      inner.replace(/data-ja="([^"]*)"/g, function(_, a){ parts.push(a); return ''; });
+      const glued = parts.join('') === ja;
+      if((nJw >= 2 && glued) || nJw === 0) out += jwWrap(ja, kana, `<span class="tw">${jwFuriView(m[1])}</span>`);
+      else out += `<span class="tw">${inner}</span>`;
     } else {
       const after = src.slice(m.index + m[0].length);
       const [okuri, rest] = jwSplitOkuri(jwLeadHira(after));
@@ -3039,7 +3064,7 @@ async function audioList(){
   B.dialogues.concat(Object.values(SPLITD), Object.values(DRILL), Object.values(SITUD)).forEach(d => d.lines.forEach((_, i) => add(`audio/${d.id}_${i}`)));
   Object.keys(B.vocab).forEach((_, n) => add(`audio/w_${n}`));
   Object.keys(B.tango || {}).forEach(n => { const T = B.tango[n]; (T.lines||[]).forEach((_, i) => add(`audio/t${n}_${i}`)); });
-  Object.entries(B.tangoEx || {}).forEach(([n, items]) => (items||[]).forEach((_, i) => add(`audio/t${n}e_${i}`)));
+  Object.entries(B.tangoEx || {}).forEach(([n, items]) => (items||[]).forEach((x, i) => add((x && x.au) || `audio/t${n}e_${i}`)));
   (B.mix || []).forEach((_, i) => add(`audio/mx_${i}`));
   (B.vf || []).forEach((v, j) => v.f.forEach((_, k) => add(`audio/vf${j}_${k}`)));
   Object.entries(B.vfx || {}).forEach(([j, m]) => Object.keys(m).forEach(k => add(`audio/vfx${j}_${k}`)));   // v3.51 🗣 造句
@@ -3157,7 +3182,7 @@ function buildIndex(){
   Object.entries(B.tango || {}).forEach(([n, T]) => { const d = DLG['t'+n]; if(!d) return;
     d.lines.forEach((ln, i) => I.push(sqItem({t:'單語', l:+n, ja:ln.ja, kana:ln.kana, zh:ln.zh, who:'', pg:ln.pg||null, src:`第${n}課單語`+(ln.pg?` p.${ln.pg}`:''), href:`#/t/${n}`, key:d.id+':'+i, au:`audio/${d.id}_${i}`}))); });
   Object.entries(B.tangoEx || {}).forEach(([n, items]) => { const d = DLG['t'+n+'e']; if(!d) return;
-    d.lines.forEach((ln, i) => I.push(sqItem({t:'單語例句', l:+n, ja:ln.ja, kana:ln.kana, zh:ln.zh, who:'', pg:null, src:`第${n}課單語 ${ln.w}・例句 ${ln.ex}`, href:`#/t/${n}`, key:d.id+':'+i, au:`audio/${d.id}_${i}`}))); });
+    d.lines.forEach((ln, i) => I.push(sqItem({t:'單語例句', l:+n, ja:ln.ja, kana:ln.kana, zh:ln.zh, who:'', pg:null, src:`第${n}課單語 ${ln.w}・例句 ${ln.ex}`, href:`#/t/${n}`, key:d.id+':'+i, au: ln.au || `audio/${d.id}_${i}`}))); });
 
   SIDX = I; return I;
 }
