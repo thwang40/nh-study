@@ -1188,8 +1188,22 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
 .jwpop-w ruby rt{font-size:10px;font-weight:400;color:var(--mute)}
 .jwpop-zh{margin-top:4px;font-size:15px}
 .jwpop-b{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.jwbox .myform{margin-top:8px}
+.jwbox .myform{margin-top:8px;display:flex;flex-direction:column}
+.jwbox .myf-h{order:0}
+.jwbox .myf-grid{order:1}
+.jwbox .myf-err{order:2}
+.jwbox .myf-btns{order:3;margin:8px 0 10px}
+.jwbox .mytags-edit{order:4}
 .jwbox .myf-h{font-size:15px}
+.myf-grid label.myf-pos,.myf-pos{display:none} /* v3.68 詞性改用標籤列，下拉選單只當同步欄位 */
+.jwbox .myf-grid{gap:6px 8px}
+.jwbox .myf-grid label{font-size:12px}
+.jwbox .myf-grid input,.jwbox .myf-grid select{padding:6px 8px;font-size:16px}
+.jwbox .mytags-edit{margin:6px 0 2px}
+.jwbox .mytagrow{margin-top:4px}
+.jwbox .mytag{padding:2px 7px;font-size:12px}
+.jwbox .myf-btns{margin-top:8px}
+.jwbox .myform > .small.mute{display:none} /* 動詞提示較長，卡片上省略以免撐高 */
 @media (max-width:560px){
   .jwbox{margin:6px 6px 10px 8px}
   .jwbox .myf-grid{grid-template-columns:1fr}

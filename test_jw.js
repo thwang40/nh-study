@@ -275,5 +275,30 @@ t('jwMineHit：いちばん下 不可標到只寫 いちばん 的字，反向�
   assert.strictEqual(jwMineHit('いちばん下','いちばんした','', most), null);
 });
 
+
+t('下の弟／上の姉 在【】裡是一個字（の 可以當複合連字）', () => {
+  const a = tokens(furiTapHTML('【下《した》の弟《おとうと》】は三歳《さんさい》です。'));
+  assert.ok(has(a, '下の弟', 'したのおとうと'), jas(a));
+  assert.ok(!has(a, '下') && !has(a, '下', 'した'), 'should not split 下: ' + jas(a));
+  assert.ok(!has(a, '弟', 'おとうと'), 'should not split 弟: ' + jas(a));
+  const b = tokens(furiTapHTML('【上《うえ》の姉《あね》】は大学生《だいがくせい》です。'));
+  assert.ok(has(b, '上の姉', 'うえのあね'), jas(b));
+  assert.ok(!has(b, '上') && !has(b, '上', 'うえ'), 'should not split 上: ' + jas(b));
+  assert.ok(!has(b, '姉', 'あね'), 'should not split 姉: ' + jas(b));
+});
+
+t('【時間《じかん》がかかります】仍要切開（只允許 の 當複合連字，不能連 が）', () => {
+  const b = tokens(furiTapHTML('【時間《じかん》がかかります】か。'));
+  assert.ok(has(b, '時間', 'じかん') || has(b, '時間'), jas(b));
+  assert.ok(!has(b, '時間がかかります'), 'must not glue が: ' + jas(b));
+});
+
+t('jwOpen 已知單字也走完整表單（詞性／分類／用途）', () => {
+  const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+  assert.ok(app.includes('可改假名、中文，或選詞性、分類、用途'));
+  assert.ok(app.includes("data-dim=\"pos\"" ) || app.includes("data-dim='pos'") || app.includes('data-dim="pos"'));
+  assert.ok(!/if\(info\.known\)\{[\s\S]*jwsadd/.test(app) || !/info\.known\)\{\s*const w = rubyOf/.test(app));
+});
+
 if(fail){ console.error('\n' + fail + ' failed / ' + n); process.exit(1); }
 console.log('\n' + n + ' passed');

@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.67';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.68';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -265,6 +265,7 @@ const MY_KEY = 'nhStudy.mine';
 const MY = (() => { try{ const o = JSON.parse(localStorage.getItem(MY_KEY)||'{}') || {};
   return {items: (o.items && typeof o.items==='object') ? o.items : {}, tomb: (o.tomb && typeof o.tomb==='object') ? o.tomb : {}}; }catch(e){ return {items:{}, tomb:{}}; } })();
 const MY_POS = {'':'未指定', n:'名詞', v1:'動詞 I 類（五段）', v2:'動詞 II 類（一段）', v3:'動詞 III 類（する・来る）', ai:'い形容詞', na:'な形容詞', adv:'副詞', ex:'表現・句子', x:'其他'};
+const MY_POS_CHIP = {n:'名詞', v1:'動詞 I 類', v2:'動詞 II 類', v3:'動詞 III 類', ai:'い形容詞', na:'な形容詞', adv:'副詞', ex:'表現', x:'其他'};
 const MY_G = {v1:'I', v2:'II', v3:'III'};
 let myFormFor = null; let myFormShown = {};   // 分組時同一個字會出現好幾次：修改表單只放第一個   // null＝沒開表單；''＝新增；id＝修改
 function mySave(quiet){ try{ localStorage.setItem(MY_KEY, JSON.stringify(MY)); }catch(e){ toast('儲存失敗（裝置空間不足？）'); } if(!quiet && window.NhSync) window.NhSync.notifyLocalChange(); }
@@ -295,9 +296,11 @@ function myGroupKeys(it, dim){ const g = myTags(it); const ks = dim === 'pos' ? 
 function myGroupLabel(dim, k){ return k === '_' ? '未分類' : (TAG_LAB[dim][k] || k); }
 function myGroupOrder(dim){ return (TAGS[dim]||[]).map(x => x[0]).concat(['_']); }
 function myTagChipsHTML(it){
-  const g = it ? myTags(it) : {cat:[], use:[]};
+  const g = it ? myTags(it) : {cat:[], use:[], pos:''};
+  const posSel = (it && it.pos) || g.pos || '';
+  const posRow = `<div class="mytagrow" data-dim="pos"><span class="mytagk">${MY_DIM.pos}</span>${Object.keys(MY_POS).filter(k => k).map(k => `<button type="button" class="mytag${posSel===k?' on':''}" data-act="mytag" data-v="${k}" aria-pressed="${posSel===k}">${esc(MY_POS_CHIP[k]||MY_POS[k])}</button>`).join('')}</div>`;
   const row = (dim, sel) => `<div class="mytagrow" data-dim="${dim}"><span class="mytagk">${MY_DIM[dim]}</span>${(TAGS[dim]||[]).map(([c, l]) => `<button type="button" class="mytag${sel.includes(c)?' on':''}" data-act="mytag" data-v="${c}" aria-pressed="${sel.includes(c)}">${esc(l)}</button>`).join('')}</div>`;
-  return `<div class="mytags-edit"><div class="small mute">${MY_DIM.cat}和${MY_DIM.use}可以複選（一個字可以放在好幾組）${it && g.auto && !g.edited ? '・目前是依課本自動分好的' : ''}</div>${row('cat', g.cat)}${row('use', g.use)}</div>`;
+  return `<div class="mytags-edit"><div class="small mute">${MY_DIM.pos}單選；${MY_DIM.cat}和${MY_DIM.use}可以複選（一個字可以放在好幾組）${it && g.auto && !g.edited ? '・目前是依課本自動分好的' : ''}</div>${posRow}${row('cat', g.cat||[])}${row('use', g.use||[])}</div>`;
 }
 function myStrip(t){ return String(t||'').replace(/[（(][^）)]*[）)]/g, '').replace(/[〜~]/g, '').trim(); }
 function mySrcKeys(it){ const s = (it && it.src) || {}; return Object.keys(s).filter(k => s[k] && s[k].on !== 0 && bmLine(k)).sort((a, b) => (s[a].t||0) - (s[b].t||0) || (a < b ? -1 : 1)); }
@@ -497,19 +500,18 @@ function jwOpen(el){
     host.scrollIntoView({block:'nearest'});
     return;
   }
-  if(info.known){
-    const w = rubyOf(info.ja, info.kana);
-    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div>${info.zh?`<div class="jwpop-zh">${esc(info.zh)}</div>`:''}<div class="jwpop-b"><button type="button" class="btn sm" data-act="jwsadd">⭐ 加入我的單語</button><button type="button" class="btn sm ghost" data-act="jwscancel">取消</button></div></div>`;
-    host._jw = {info, key};
-  } else {
+  {
+    /* v3.68 不論課本有沒有這個字，＋字卡片都顯示詞性／分類／用途和下方可改的欄位（跟「＋ 新增單語」一樣）。 */
     const surf = el.dataset.surf || '';
-    const pos = el.dataset.pos || info.pos || '';
-    const note = (surf && surf !== (info.ja||'') && surf !== (info.kana||'')) ? ('出現形：' + surf + '。' + (sent || '')) : sent;
-        const it = {ja: info.ja||'', kana: info.kana||info.ja, zh:'', note, pos};
-    const w = (it.ja && it.ja !== it.kana) ? `<ruby>${esc(it.ja)}<rt>${esc(it.kana)}</rt></ruby>` : esc(it.kana||it.ja);
-    const hint = surf && surf !== (it.ja||it.kana) ? `這一句裡是「${esc(surf)}」，已改成辭書形。` : '課本單字表裡沒有這個字，請補中文後儲存。';
-    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div><div class="small mute">${hint}這一句會一併記成出處。</div>${myFormHTML(it)}</div>`;
-    const f = host.querySelector('form.myform'); if(f){ if(key) f.dataset.src = key; const h = f.querySelector('.myf-h'); if(h) h.textContent = '⭐ 加入我的單語'; const zh = f.querySelector('input[name="zh"]'); if(zh) setTimeout(() => zh.focus({preventScroll:true}), 30); }
+    const draft = {ja: info.ja||'', kana: info.kana||info.ja, zh: info.zh||'', ref: info.ref||''};
+    if(el.dataset.pos) draft.pos = el.dataset.pos;
+    else if(info.pos) draft.pos = info.pos;
+    else { const g = myTags(draft); if(g.pos) draft.pos = g.pos; }
+    draft.note = (surf && surf !== (draft.ja||'') && surf !== (draft.kana||'')) ? ('出現形：' + surf + '。' + (sent || '')) : (sent || '');
+    const w = rubyOf(draft.ja, draft.kana);
+    const hint = surf && surf !== (draft.ja||draft.kana) ? `這一句裡是「${esc(surf)}」，已改成辭書形。` : (info.known ? '可改假名、中文，或選詞性、分類、用途。' : '課本單字表裡沒有這個字，請補中文後儲存。');
+    host.innerHTML = `<div class="jwpop"><div class="jwpop-w">${w}</div><div class="small mute">${hint}這一句會一併記成出處。</div>${myFormHTML(draft)}</div>`;
+    const f = host.querySelector('form.myform'); if(f){ if(key) f.dataset.src = key; const h = f.querySelector('.myf-h'); if(h) h.textContent = '⭐ 加入我的單語'; const zh = f.querySelector('input[name="zh"]'); if(zh && !zh.value) setTimeout(() => zh.focus({preventScroll:true}), 30); }
     host._jw = {info, key};
   }
   host.scrollIntoView({block:'nearest'});
@@ -865,10 +867,10 @@ function myFormHTML(it){
       <label><span>日文（漢字，可空白）</span><input name="ja" lang="ja" maxlength="40" placeholder="例：散歩" value="${v('ja')}"></label>
       <label><span>假名（必填）</span><input name="kana" lang="ja" maxlength="40" placeholder="例：さんぽ" value="${v('kana')}"></label>
       <label><span>中文</span><input name="zh" maxlength="80" placeholder="例：散步" value="${v('zh')}"></label>
-      <label><span>品詞（可不選）</span><select name="pos">${Object.keys(MY_POS).map(k => `<option value="${k}"${(it.pos||'')===k?' selected':''}>${MY_POS[k]}</option>`).join('')}</select></label>
+      <label class="myf-pos"><span>品詞（可不選）</span><select name="pos">${Object.keys(MY_POS).map(k => `<option value="${k}"${(it.pos||'')===k?' selected':''}>${MY_POS[k]}</option>`).join('')}</select></label>
       <label class="myf-wide"><span>備註（可空白）</span><input name="note" maxlength="120" placeholder="例：在哪裡看到、用法" value="${v('note')}"></label>
     </div>
-    ${myTagChipsHTML(it.id ? MY.items[it.id] && Object.assign({id: it.id}, MY.items[it.id]) : null)}
+    ${myTagChipsHTML(it.id && MY.items[it.id] ? Object.assign({id: it.id}, MY.items[it.id]) : it)}
     <div class="myf-err" hidden></div>
     <div class="myf-btns"><button type="submit" class="btn sm">儲存</button><button type="button" class="btn sm ghost" data-act="mytts">🔊 試聽</button><button type="button" class="btn sm ghost" data-act="mycancel">取消</button>${id ? `<button type="button" class="btn sm mydel" data-act="mydel" data-id="${id}">🗑 刪除</button>` : ''}</div>
     <div class="small mute">動詞請填辭書形（例：かく、たべる、べんきょうする），選了動詞類別就會有動詞變化練習。</div>
@@ -1027,7 +1029,17 @@ function myAct(act, b){
   else if(act==='mygo') bmGo(b.dataset.k);
   else if(act==='mygroup'){ MYV.group = b.dataset.v; viewMine(); }
   else if(act==='mygpr'){ MYV.pg = b.dataset.g || ''; MYV.mode = MYV.pg ? 'practice' : MYV.mode; MYV.qi = 0; stopAll(); reveal = {}; viewMine(); window.scrollTo(0, 0); }
-  else if(act==='mytag'){ const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  else if(act==='mytag'){
+    const row = b.closest('.mytagrow');
+    if(row && row.dataset.dim === 'pos'){
+      const on = !b.classList.contains('on');
+      row.querySelectorAll('.mytag').forEach(x => { const is = on && x===b; x.classList.toggle('on', is); x.setAttribute('aria-pressed', is); });
+      const sel = b.closest('form') && b.closest('form').querySelector('select[name="pos"]');
+      if(sel) sel.value = on ? (b.dataset.v||'') : '';
+    } else {
+      const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    }
+  }
   else if(act==='mysort'){ MYV.sort = b.dataset.v; MYV.qi = 0; viewMine(); }
   else if(act==='myfilter'){ MYV.filter = b.dataset.v; MYV.qi = 0; viewMine(); }
   else if(act==='mymode'){ MYV.mode = b.dataset.v; if(MYV.mode === 'list') MYV.pg = ''; MYV.qi = 0; stopAll(); viewMine(); }
@@ -1809,7 +1821,7 @@ function furiTapHTML(src){
       const kana = (m[1].replace(/[0-9０-９]*[一-龯々〆ヵヶ]+[ぁ-ゖー]*[0-9０-９]*《([^》]*)》/g, '$1').replace(/《[^》]*》/g,'').replace(/【|】/g,'')) || ja;
       const parts = [];
       inner.replace(/data-ja="([^"]*)"/g, function(_, a){ parts.push(a); return ''; });
-      const glued = parts.join('') === ja;
+      const glued = parts.join('') === ja || parts.join('の') === ja;
       if((nJw >= 2 && glued) || nJw === 0) out += jwWrap(ja, kana, `<span class="tw">${jwFuriView(m[1])}</span>`);
       else out += `<span class="tw">${inner}</span>`;
     } else {
@@ -3049,6 +3061,12 @@ $('#speedBtn').onclick = () => { const i = Math.max(0, SPEEDS.findIndex(sp => sp
 $('#settingsBtn').onclick = openSettings;
 $('#sheet').addEventListener('click', e => { if(e.target.id==='sheet') closeSheet(); });
 document.addEventListener('change', e => {
+  const posSel = e.target.closest && e.target.closest('form.myform select[name="pos"]');
+  if(posSel){
+    const row = posSel.form && posSel.form.querySelector('.mytagrow[data-dim="pos"]');
+    if(row) row.querySelectorAll('.mytag').forEach(x => { const on = x.dataset.v === posSel.value; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    return;
+  }
   const cb = e.target.closest && e.target.closest('input[data-uf]'); if(!cb) return;
   const k = cb.dataset.uf;
   if(cb.checked) S.unf[k] = Date.now(); else { if(window.SyncMerge) SyncMerge.tomb(S,'unf',k); delete S.unf[k]; }
