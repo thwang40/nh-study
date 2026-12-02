@@ -72,4 +72,14 @@ t('extra fields on cloud entries are not copied into local store', () => {
   const s = M.applyMarks(store(), { 't18:3': { l: 18, t: 5, updatedAt: 5, junk: 1 } });
   assert.deepStrictEqual(s.items['t18:3'], { l: 18, t: 5, u: 5 });
 });
+t('pack/merge/apply keeps millisecond timestamps (seconds are not rounded away)', () => {
+  const ts = 1764663485123; // has seconds + ms
+  const packed = M.packMarks(store({ 't11e:189': mk(11, ts, ts) }));
+  assert.strictEqual(packed['t11e:189'].t, ts);
+  const merged = M.mergeMarks(packed, M.packMarks(store()));
+  assert.strictEqual(merged['t11e:189'].t, ts);
+  const s = M.applyMarks(store(), merged);
+  assert.strictEqual(s.items['t11e:189'].t, ts);
+  assert.strictEqual(s.items['t11e:189'].u, ts);
+});
 console.log(passed + ' tests passed');

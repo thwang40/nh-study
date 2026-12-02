@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.68';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.69';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -689,7 +689,7 @@ function myAudioIds(){
 window.NhMine = { store: () => MY, save: quiet => { mySave(quiet); myRegister(); } };
 
 /* ---------------- 🏷 時間註記（v3.42，參考印尼語 App v54） ----------------
-   在本文／文型／實用會話／單語／單語例句的句子上按 🏷 就記下「日期＋時間」；同一課可以記很多個，不會自動記。
+   在本文／文型／實用會話／單語／單語例句的句子上按 🏷 就記下「日期＋時間（到秒）」；同一課可以記很多個，不會自動記。
    存在獨立的 localStorage key nhStudy.marks（不寫入 bunkaListen.v2）：
      { items:{ [句子key d.id:i]:{l 課, t 註記時間, u 更新時間} }, tomb:{ [句子key]: 刪除時間 } }
    同步：sync.js 放在雲端 users/{uid}.marks，以句子 key 合併、較新者勝、刪除用 tombstone（sync-merge.js packMarks/applyMarks）。
@@ -704,10 +704,21 @@ const bmRev = {};   // 清單裡「看句子」展開的 key（只在這次畫�
 let bmAsk = null;   // 目前打開「更新時間／刪除／取消」的句子 key
 let pendingBM = null;
 function bmTime(ts){
+  /* v3.69 顯示到秒。完整時間戳（Date.now，含秒／毫秒）顯示 M/D HH:MM:SS；
+     舊資料若只記到分（整分、毫秒為 0）維持 M/D HH:MM，不補假的 :00。時區固定 Asia/Taipei。 */
   if(!ts) return '';
-  try{ const p = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Taipei', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false}).formatToParts(new Date(ts));
-    const g = t => ((p.find(x => x.type===t)||{}).value||''); if(g('month') && g('hour')) return `${+g('month')}/${+g('day')} ${g('hour')}:${g('minute')}`; }catch(e){}
-  const d = new Date(ts), z = n => String(n).padStart(2,'0'); return `${d.getMonth()+1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+  const minOnly = (ts % 60000 === 0);
+  const z = n => String(n).padStart(2,'0');
+  const out = (mo, da, h, mi, se) => `${+mo}/${+da} ${z(h)}:${z(mi)}` + (minOnly ? '' : ':'+z(se));
+  try{
+    const opt = {timeZone:'Asia/Taipei', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false};
+    if(!minOnly) opt.second = '2-digit';
+    const p = new Intl.DateTimeFormat('en-GB', opt).formatToParts(new Date(ts));
+    const g = t => ((p.find(x => x.type===t)||{}).value||'');
+    if(g('month') && g('hour')) return out(g('month'), g('day'), g('hour'), g('minute'), g('second')||'0');
+  }catch(e){}
+  const d = new Date(ts);
+  return out(d.getMonth()+1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
 }
 function bmLine(key){ const j = key.lastIndexOf(':'), d = DLG[key.slice(0, j)], i = +key.slice(j+1); return (d && d.lines && d.lines[i]) ? {d, i, ln: d.lines[i]} : null; }
 function bmOk(d){ return !!(d && ((typeof d.l === 'number' && LESSON[d.l]) || d.yt) && !d.mine && !d.mix && !d.vf); }
