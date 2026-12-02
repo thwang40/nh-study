@@ -109,7 +109,63 @@ naru.forEach(x => {
 assert.ok(naru[2].ja.includes('デザイナー'), naru[2].ja);
 assert.strictEqual(naru[2].au, 'audio/t11e_209b');
 
+/* （見）たい、（食べ）にくい、（歩き）やすい、（遠）すぎる：
+   括號裡的動詞／形容詞是這個詞的本體，每句都必須出現這個詞（允許語尾變化）。
+   （一）番目、（ファッション）関係 等可替換槽位不在此限。 */
+function isStemSuffix(ja){
+  return /^（.+）(たい|にくい|やすい|すぎる)$/.test(String(ja||''));
+}
+function hasStemSuffix(sentence, head){
+  const m = String(head||'').match(/^（(.+)）(たい|にくい|やすい|すぎる)$/);
+  if(!m) return false;
+  const stem = m[1], suf = m[2], ja = String(sentence||'');
+  if(ja.includes(stem + suf)) return true;
+  if(suf === 'たい' && (ja.includes(stem+'たく') || ja.includes(stem+'たかっ') || ja.includes(stem+'たけれ'))) return true;
+  if(suf === 'にくい' && (ja.includes(stem+'にくく') || ja.includes(stem+'にくかっ') || ja.includes(stem+'にくけれ'))) return true;
+  if(suf === 'やすい' && (ja.includes(stem+'やすく') || ja.includes(stem+'やすかっ') || ja.includes(stem+'やすけれ'))) return true;
+  if(suf === 'すぎる' && ja.includes(stem+'すぎ')) return true;
+  return false;
+}
+let nStem = 0, stemBad = [];
+for(const [lesson, words] of Object.entries(B.tango || {})){
+  const items = B.tangoEx[lesson] || [];
+  for(const w of words.lines || []){
+    if(!isStemSuffix(w.ja)) continue;
+    const exs = items.filter(x => x.w === w.no);
+    for(const x of exs){
+      nStem++;
+      if(!hasStemSuffix(x.ja, w.ja)) stemBad.push(`L${lesson} #${w.no} ${w.ja} ex${x.ex}: ${x.ja}`);
+    }
+  }
+}
+if(stemBad.length){
+  console.error('stem-suffix examples missing the headword:\n  ' + stemBad.join('\n  '));
+  process.exit(1);
+}
+
+const mitai = exsOf(11, '（見）たい');
+assert.strictEqual(mitai.length, 3);
+mitai.forEach(x => {
+  assert.ok(x.ja.includes('見たい'), 'must contain 見たい: ' + x.ja);
+  assert.ok(x.furi.includes('【見《み》たい】'), '【】 should wrap 見たい: ' + x.furi);
+  assert.ok(!/食べたい|休みたい/.test(x.ja), x.ja);
+});
+assert.ok(!mitai[0].au, 'ex1 text unchanged, keep original audio');
+assert.strictEqual(mitai[1].au, 'audio/t11e_202b');
+assert.strictEqual(mitai[2].au, 'audio/t11e_203b');
+
+const nikui = exsOf(14, '（食べ）にくい');
+assert.strictEqual(nikui[1].au, 'audio/t14e_37b');
+assert.strictEqual(nikui[2].au, 'audio/t14e_38b');
+const yasui = exsOf(14, '（歩き）やすい');
+assert.strictEqual(yasui[1].au, 'audio/t14e_79b');
+assert.strictEqual(yasui[2].au, 'audio/t14e_80b');
+const sugiru = exsOf(15, '（遠）すぎる');
+assert.strictEqual(sugiru[1].au, 'audio/t15e_121b');
+assert.strictEqual(sugiru[2].au, 'audio/t15e_122b');
+
 console.log('ok  いちばん（下） 3 sentences use the full word, new audio ids, 【】 wraps いちばん下');
 console.log('ok  下（の弟）／上（の姉） exact headword + 【】 wrap + new audio');
 console.log('ok  lexical/kinship compound audit:', nCheck, 'examples, 0 missing full form');
 console.log('ok  sense-collocation: クーラーをつける, 専門学校に入る, デザイナーになる');
+console.log('ok  stem-suffix audit:', nStem, 'examples, 0 missing headword; 見たい／食べにくい／歩きやすい／遠すぎる new audio');
