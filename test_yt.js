@@ -139,4 +139,36 @@ t('video panel has a drag handle (pointer events, overlay during drag, own stora
   assert.ok(/ythReset\(\)/.test(app) && /act === 'ytsize'\)\{[^}]*YTH = 0/.test(app), 'double-tap reset + S/M/L presets clear custom height');
   assert.ok(/const LS_KEY = 'bunkaListen\.v2'/.test(app), 'LS_KEY unchanged');
 });
+
+// v3.71 📚 單語（整首歌一個區塊，放在第 12 句下面）
+t('vw: 23 words, 3 examples each, furigana, headword 【】 in every example', () => {
+  assert.strictEqual(Y.vw.length, 23);
+  Y.vw.forEach(w => {
+    assert.ok(w.zh && w.furi && w.kana && w.say && w.hw, 'fields ' + w.ja);
+    assert.ok(!KJ.test(w.kana) && !KJ.test(w.sayk), 'kana ' + w.ja);
+    assert.strictEqual(w.ex.length, 3, w.ja);
+    w.ex.forEach(p => {
+      assert.ok(p.zh && !KJ.test(p.kana) && !KJ.test(BARE(p.furi)), `${w.ja} ${p.furi}`);
+      assert.strictEqual(p.furi.replace(/《[^》]*》/g, '').replace(/[【】]/g, ''), p.ja);
+      assert.ok(/【[^】]+】/.test(p.furi), `${w.ja} 沒有【】: ${p.furi}`);
+      assert.ok(p.ja.includes(w.hw.replace(/[〜～]/g, '').replace(/[（）]/g, '')) || /〜|～/.test(w.hw), `${w.ja} 沒用到單語本身: ${p.ja}`);
+    });
+  });
+});
+t('vw: audio ytw_<影片>_<n>_<k> (+_s) exists for the word and its 3 examples', () => {
+  Y.vw.forEach((w, n) => [0, 1, 2, 3].forEach(k => ['', '_s'].forEach(sx => { const f = `${__dirname}/audio/ytw_${Y.videos[0].id}_${n}_${k}${sx}.mp3`; assert.ok(fs.existsSync(f) && fs.statSync(f).size > 1200, 'missing ' + f); })));
+});
+t('vw: every sentence index in vl is valid and all 23 words are used once as a source', () => {
+  const seen = new Set(); Y.videos[0].items.forEach(it => (it.vl || []).forEach(n => { assert.ok(n >= 0 && n < 23); seen.add(n); }));
+  assert.strictEqual(seen.size, 23);
+});
+t('vw: ONE collapsible block after the sentence list, registered + offline + 我的單語 wired', () => {
+  assert.ok(/<details class="ytvw"/.test(app) && /📚 單語（\$\{W\.length\}）/.test(app), 'block');
+  assert.ok(/\$\{ytVwHTML\(d\)\}/.test(app) && app.indexOf('ytVwHTML(d)}') > app.indexOf("ytPxHTML(d, i)).join('')}</div>"), 'placed after the lines');
+  assert.ok(/DLG\[id\] = \{id, l:'yt', ytx:v0, ytw:w/.test(app), 'DLG registered');
+  assert.ok(/add\(`audio\/ytw_\$\{v\.id\}_\$\{n\}_\$\{k\}`\)/.test(app), 'offline list');
+  assert.ok(/y:\(yt\[xw\]_/.test(app) && /if\(Y\.ytw && \+b === 0\)/.test(app), '我的單語 ref for word + examples');
+  assert.ok(!/ytVwHTML\(d, i\)/.test(app), 'not per sentence');
+  assert.ok(/const LS_KEY = 'bunkaListen\.v2'/.test(app) && /nh-audio-v9/.test(sw));
+});
 console.log(n + ' tests passed');

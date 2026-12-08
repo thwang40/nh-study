@@ -1360,3 +1360,20 @@ details.vfrules > summary{cursor:pointer;padding:7px 10px;font-size:13px;font-we
 .ytcover{position:absolute;inset:0;z-index:5;cursor:ns-resize;background:transparent}
 html.ytdragging,html.ytdragging body{cursor:ns-resize;-webkit-user-select:none;user-select:none}
 @media (pointer:coarse){ .ytgrip{height:24px} .ytgrip span{width:52px;height:6px} }
+/* v3.71 📚 單語（整首歌一個區塊） */
+.ytvw{margin:14px 0 8px;border:1px solid #d9e6cf;border-radius:12px;background:#f8fbf5}
+.ytvw>summary{cursor:pointer;padding:10px 12px;font-size:15px;font-weight:700;color:var(--pri)}
+.ytvw>summary .small{font-weight:400;margin-left:6px}
+.ytvwb{padding:2px 10px 10px}
+.ytwc{margin-top:10px;padding:8px;border:1px solid #e3ead9;border-radius:10px;background:#fff}
+.ytwh{display:flex;align-items:flex-start;gap:8px}
+.ytwpb.ibtn.s{flex:none;width:34px;height:34px;min-width:34px;border-radius:50%;background:var(--pri);color:#fff;border-color:var(--pri);font-size:15px}
+.ytwpb.ibtn.s:hover{background:var(--pri);color:#fff}
+.ytwm{flex:1 1 auto;min-width:0}
+.ytwj{font-family:"Hiragino Sans","Noto Sans JP",sans-serif;font-size:19px;font-weight:700}
+.ytwj ruby rt{font-size:.55em;font-weight:400;color:var(--mute)}
+.ytwz{font-size:14px;color:#333}
+.ytwh .ytxbt{flex:none;display:flex;align-items:center;gap:4px}
+.ytwall{padding:2px 8px;font-size:12px;min-height:30px}
+.ytwc .ytxrow{margin-left:0}
+@media (max-width:560px){ .ytvw>summary .small{display:block;margin:2px 0 0} .ytwh{flex-wrap:wrap} .ytwh .ytxbt{margin-left:42px} }
