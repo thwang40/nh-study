@@ -2,7 +2,7 @@
 'use strict';
 const B = window.BOOK;
 const $ = s => document.querySelector(s);
-const APP_VER = '3.71';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
+const APP_VER = '3.72';   // 版本號：頂端列、頁尾、有新版本提示都用這個（要和 sw.js、version.json 一致）
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS_KEY = 'bunkaListen.v2'; // v2：內容改為依使用者課本 PDF 重建，舊進度不沿用
 const S = Object.assign({speed:1, engine:'mp3', listenFirst:true, showKana:true, done:{}, quiz:{}, review:{}, unf:{}}, safeParse(localStorage.getItem(LS_KEY)));
@@ -3670,7 +3670,7 @@ function ytVwHTML(d){
   const v = d.yt, W = (B.youtube && B.youtube.vw) || []; if(!W.length) return '';
   const src = {}; (v.items||[]).forEach((it, i) => (it.vl||[]).forEach(n => { (src[n] = src[n] || []).push(i+1); }));
   const card = (w, n) => { const id = `ytw_${v.id}_${n}`, D = DLG[id]; if(!D) return '';
-    return `<div class="ytwc" data-w="${n}"><div class="ytwh"><button type="button" class="ibtn s ytwpb" data-act="play" data-d="${id}" data-i="0" aria-label="播放單語" title="播放這個單語">▶</button>
+    return `<div class="ytwc" data-w="${n}"><div class="ytwh"><b class="ytwno">${n+1}</b><button type="button" class="ibtn s ytwpb" data-act="play" data-d="${id}" data-i="0" aria-label="播放單語" title="播放這個單語">▶</button>
       <div class="ytwm"><div><span class="ytwj">${furiHTML(w.furi)}</span> <span class="yttag">${esc(MY_POS_CHIP[w.pos]||'單語')}</span></div><div class="ytwz">${furiHTML(w.zh)}</div><div class="small mute">出自第 ${(src[n]||[]).join('、')} 句</div></div>
       <span class="ytxbt"><button type="button" class="btn sm ghost ytwall" data-act="dall" data-d="${id}">▶ 全部</button>${myStarHTML('y', id, 0, id+':0', 'ico')}</span></div>
       ${D.lines.map((_, k) => k ? ytxRowHTML(D, k) : '').join('')}</div>`; };

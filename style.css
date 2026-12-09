@@ -1376,4 +1376,7 @@ html.ytdragging,html.ytdragging body{cursor:ns-resize;-webkit-user-select:none;u
 .ytwh .ytxbt{flex:none;display:flex;align-items:center;gap:4px}
 .ytwall{padding:2px 8px;font-size:12px;min-height:30px}
 .ytwc .ytxrow{margin-left:0}
-@media (max-width:560px){ .ytvw>summary .small{display:block;margin:2px 0 0} .ytwh{flex-wrap:wrap} .ytwh .ytxbt{margin-left:42px} }
+@media (max-width:560px){ .ytvw>summary .small{display:block;margin:2px 0 0} .ytwh{flex-wrap:wrap} .ytwh .ytxbt{margin-left:74px} }
+/* v3.72 單語編號 1～23（像單語頁的大粗字編號） */
+.ytwno{flex:none;min-width:1.5em;text-align:right;font-size:20px;font-weight:800;color:var(--teal);line-height:34px}
+.ytwc .ytxno{min-width:1em;text-align:center;font-size:12px;font-weight:600;color:var(--mute)}

@@ -171,4 +171,11 @@ t('vw: ONE collapsible block after the sentence list, registered + offline + 我
   assert.ok(!/ytVwHTML\(d, i\)/.test(app), 'not per sentence');
   assert.ok(/const LS_KEY = 'bunkaListen\.v2'/.test(app) && /nh-audio-v9/.test(sw));
 });
+
+// v3.72 單語編號
+t('vw: each word card shows its number 1–23 before ▶', () => {
+  const css = fs.readFileSync(__dirname + '/style.css', 'utf8');
+  assert.ok(/<b class="ytwno">\$\{n\+1\}<\/b><button[^>]*ytwpb/.test(app), 'number before ▶');
+  assert.ok(/\.ytwno\{[^}]*font-weight:800/.test(css), 'big bold');
+});
 console.log(n + ' tests passed');
